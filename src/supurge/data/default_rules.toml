@@ -1,0 +1,174 @@
+# Süpürge varsayılan kuralları.
+# Bu dosya paketle gelir ve değiştirilmez. Kendi kuralların için
+# ~/.config/supurge/user_rules.toml dosyasını kullan.
+
+[[rule]]
+id = "browser-cache"
+name = "Tarayıcı önbelleği"
+category = "Önbellek"
+paths = ["~/.cache/mozilla", "~/.cache/google-chrome", "~/.cache/chromium"]
+method = "delete"
+warn_if_running = ["firefox", "chrome", "chromium"]
+default = true
+
+[[rule]]
+id = "thumbnails"
+name = "Küçük resimler"
+category = "Önbellek"
+paths = ["~/.cache/thumbnails"]
+method = "delete"
+default = true
+
+[[rule]]
+id = "app-cache-misc"
+name = "Diğer uygulama önbellekleri"
+category = "Önbellek"
+paths = ["~/.cache/*"]
+exclude = [
+    "~/.cache/mozilla", "~/.cache/google-chrome", "~/.cache/chromium",
+    "~/.cache/pip", "~/.cache/huggingface", "~/.cache/thumbnails", "~/.cache/ollama",
+]
+method = "delete"
+age = true
+default_age = "1m"
+default = true
+
+[[rule]]
+id = "vscode-cache"
+name = "VS Code önbelleği"
+category = "Önbellek"
+paths = ["~/.config/Code/Cache", "~/.config/Code/CachedData", "~/.config/Code/logs"]
+method = "delete"
+age = true
+default_age = "1m"
+warn_if_running = ["code"]
+default = true
+
+[[rule]]
+id = "flatpak-app-cache"
+name = "Flatpak uygulama önbelleği"
+category = "Önbellek"
+paths = ["~/.var/app/*/cache"]
+method = "delete"
+age = true
+default_age = "1m"
+default = true
+
+[[rule]]
+id = "tmp"
+name = "Geçici dosyalar"
+category = "Geçici dosyalar"
+paths = ["/tmp"]
+method = "delete"
+age = true
+default_age = "1w"
+skip_open_files = true
+own_files_only = true
+default = true
+
+[[rule]]
+id = "var-tmp"
+name = "Kalıcı geçici dosyalar"
+category = "Geçici dosyalar"
+paths = ["/var/tmp"]
+method = "delete"
+age = true
+default_age = "1m"
+skip_open_files = true
+own_files_only = true
+default = true
+
+[[rule]]
+id = "trash"
+name = "Çöp kutusu"
+category = "Geçici dosyalar"
+paths = ["~/.local/share/Trash"]
+method = "empty_trash"
+age = true
+default_age = "3m"
+default = false
+
+[[rule]]
+id = "dnf-cache"
+name = "DNF paket önbelleği"
+category = "Sistem"
+method = "command"
+command = ["dnf", "clean", "all"]
+needs_sudo = true
+default = true
+
+[[rule]]
+id = "journal"
+name = "Journal logları"
+category = "Sistem"
+method = "command"
+command = ["journalctl", "--vacuum-time={days}d"]
+needs_sudo = true
+age = true
+default_age = "1m"
+default = true
+
+[[rule]]
+id = "flatpak-unused"
+name = "Kullanılmayan Flatpak"
+category = "Sistem"
+method = "command"
+command = ["flatpak", "uninstall", "--user", "--unused", "-y"]
+default = true
+
+[[rule]]
+id = "crash-reports"
+name = "Crash raporları"
+category = "Sistem"
+method = "report_only"
+risk = "risky"
+reason = "Hata ayıklamak için gerekli olabilir, elle incele"
+default = false
+
+[[rule]]
+id = "pip-cache"
+name = "pip önbelleği"
+category = "Geliştirici"
+paths = ["~/.cache/pip"]
+method = "delete"
+default = true
+
+[[rule]]
+id = "npm-cache"
+name = "npm önbelleği"
+category = "Geliştirici"
+paths = ["~/.npm/_cacache"]
+method = "delete"
+default = true
+
+[[rule]]
+id = "ollama-models"
+name = "Ollama modelleri"
+category = "Dikkat"
+paths = ["~/.ollama/models"]
+method = "report_only"
+risk = "risky"
+reason = "Dosyaları doğrudan silmek model kayıtlarını bozar, `ollama rm` kullan"
+default = false
+
+[[rule]]
+id = "huggingface-cache"
+name = "HuggingFace önbelleği"
+category = "Dikkat"
+paths = ["~/.cache/huggingface"]
+method = "delete"
+risk = "risky"
+reason = "Modelleri tekrar indirmek uzun sürer"
+default = false
+
+[[rule]]
+id = "downloads"
+name = "İndirilenler"
+category = "Dikkat"
+paths = ["~/Downloads"]
+method = "trash"
+risk = "risky"
+reason = "Sana ait dosyalar olabilir"
+age = true
+default_age = "3m"
+default = false
