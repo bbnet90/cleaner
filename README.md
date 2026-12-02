@@ -1,0 +1,59 @@
+# Süpürge
+
+Fedora için güvenli, kural tabanlı disk temizleme aracı. Terminalde çalışan bir arayüzü (Textual) vardır.
+
+Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayılacağı ve nasıl temizleneceği bir kural dosyasında yazar. Varsayılan akış her zaman şudur: **tara, raporla, onayla, temizle**.
+
+## Durum
+
+Geliştirme aşamasında. Aşama 1 (çekirdek: kurallar, güvenlik, yaş hesabı) tamamlandı. Arayüz ve silme işlemleri sonraki aşamalarda eklenecek. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+
+## Neler yapacak
+
+- **Temizlik:** önbellek, geçici dosya, log ve paket artıkları. Yaş filtresi (1 hafta, 1 ay, 3 ay) olan kurallarda seçilebilir.
+- **Büyük ve unutulmuş dosyalar:** ev klasöründeki büyük dosyaları bulur, seçilenleri çöp kutusuna taşır (kalıcı silme yok).
+- **Artık klasörler:** silinmiş uygulamalardan kalan klasörleri tahmin eder, tahmin olarak işaretler.
+- **Sistem temizliği:** `dnf`, `journalctl` gibi komutlar için sudo şifresi, silme başlamadan hemen önce maskeli bir kutudan istenir.
+
+## Güvenlik ilkeleri
+
+1. Raporlamadan silme yok (dry-run varsayılan).
+2. Kural yolları yalnızca ev klasörü, `/tmp`, `/var/tmp` ve `/var/cache` altında olabilir. `/`, `~` gibi çıplak yollar reddedilir.
+3. Sembolik bağlantılar takip edilmez.
+4. Her eylemden önce yol yeniden doğrulanır.
+5. Kullanıcı dosyaları çöp kutusuna taşınır, kalıcı silinmez.
+6. Riskli kurallar varsayılan olarak kapalıdır.
+7. Sudo ile yalnızca kural listesinde tanımlı komutlar (`dnf`, `flatpak`, `journalctl`) çalışır.
+
+## Geliştirme
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
+
+Python 3.11 ve üzeri gerekir.
+
+## Proje yapısı
+
+```text
+src/supurge/
+  core/    çekirdek mantık (arayüzden bağımsız)
+  app/     iş kuyruğu ve durum makinesi
+  ui/      Textual arayüzü
+  data/    varsayılan kurallar (default_rules.toml)
+tests/     birim testleri
+docs/      karar günlüğü
+```
+
+Katman kuralı: `ui` yalnızca `app`'i, `app` yalnızca `core`'u çağırır. `core` hiçbir zaman `ui` ya da `app`'ten bir şey içe aktarmaz.
+
+## Kendi kuralını yazma
+
+`~/.config/supurge/user_rules.toml` dosyasında yeni kurallar tanımlanabilir, `never_touch` ile dokunulmayacak yollar yazılabilir, `disable` ile varsayılan kurallar gizlenebilir. Varsayılan kural kimlikleri yeniden tanımlanamaz. Geçersiz bir kullanıcı kuralı yalnızca uyarı üretir, diğer kurallar yüklenmeye devam eder.
+
+## Lisans
+
+MIT
