@@ -61,15 +61,22 @@ class Item:
     rule_id: str
     tags: tuple[str, ...] = ()
     note: str = ""
+    scope_root: str = ""           # öğenin ait olduğu kural kökü (eylem öncesi doğrulama için)
+    trash_info: str = ""           # çöp kutusu öğeleri için .trashinfo dosyasının yolu
 
 
 @dataclass
 class ScanResult:
+    """Bir kuralın tarama sonucu. Boyutlar diskte kaplanan alandır (blok bazlı)."""
+
     rule_id: str
     items: list[Item] = field(default_factory=list)
     total_bytes: int = 0
     warnings: list[str] = field(default_factory=list)
     scanned_at: float = 0.0
+    size_known: bool = True                      # sudo kurallarında boyut hesaplanamayabilir
+    command_preview: tuple[str, ...] = ()        # komut kurallarında çalışacak komut
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
