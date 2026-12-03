@@ -591,3 +591,45 @@ def test_execute_gunluk_hatasi_yukariya_iletilir(tmp_path):
     with pytest.raises(RunLogError, match="disk dolu"):
         execute_plan(Plan(), SafetyContext.build(str(tmp_path)), BrokenLog(),
                      now=1_800_000_000)
+
+
+def test_eylem_alt_durumlari_yurutme_sirasinda_bildirilir(tmp_path):
+    root = tmp_path / "cache"
+    file = make_file(root / "a.txt")
+    states = []
+    action = Action(Method.DELETE, "r", (str(file),), str(tmp_path), str(root))
+
+    with make_log(tmp_path) as log:
+        summary = execute_plan(
+            Plan((action,)),
+            SafetyContext.build(str(tmp_path)),
+            log,
+            item_state=lambda rule_id, target, state: states.append((rule_id, target, state)),
+            now=1_800_000_000,
+        )
+
+    assert summary.done == 1
+    assert [state for _, _, state in states] == [
+        "BEKLİYOR", "YENİDEN_DOĞRULANIYOR", "ÇALIŞIYOR", "BİTTİ"
+    ]
+
+
+def test_eylem_durum_callback_hatasi_temizligi_durdurmaz(tmp_path):
+    root = tmp_path / "cache"
+    file = make_file(root / "a.txt")
+    action = Action(Method.DELETE, "r", (str(file),), str(tmp_path), str(root))
+
+    def broken_callback(*args):
+        raise RuntimeError("arayüz kapandı")
+
+    with make_log(tmp_path) as log:
+        summary = execute_plan(
+            Plan((action,)),
+            SafetyContext.build(str(tmp_path)),
+            log,
+            item_state=broken_callback,
+            now=1_800_000_000,
+        )
+
+    assert summary.done == 1
+    assert not file.exists()
