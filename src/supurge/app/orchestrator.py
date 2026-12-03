@@ -211,7 +211,7 @@ class Orchestrator:
 
     def execute(self, *, progress=None, item_state=None) -> RunSummary:
         """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
-        if self.state is not AppState.RUNNING or self.report is None or self.context is None:
+        if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
             raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
         plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
         if any(action.needs_sudo for action in plan.actions):
