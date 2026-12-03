@@ -139,9 +139,10 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 #### Aşama 4 uygulama notları
 
 - `app/state.py` üst düzey durumları, olayları, parola deneme sayısını ve eylem alt durum geçişlerini saf/veri odaklı olarak uygular. Tanımlanmayan geçişler reddedilir.
+- `actions.execute_plan`, her hedef için `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞIYOR → BİTTİ | ATLANDI | HATA` bildirimlerini callback ile verir. UI callback hatası güvenli eylem kuyruğunu durdurmaz.
 - `app/orchestrator.py` kilidi alır, kuralları yükler, taramayı tek iş parçacıklı arka plan havuzuna verir ve rapor/seçim/yaş akışını yönetir.
 - Tarama tamamlandığında rapor için bir açık dosya snapshot'ı alınır. Temizleme kuyruğu başlatılırken bu snapshot kullanılmaz; eylemden hemen önce yeni snapshot alınır ve yürütücüye aktarılır.
 - Çalışma günlüğü oluşturulamadan eylem planı yürütülmez. İptal sinyali `execute_plan`'a iletilir; mevcut öğe bitirilir, kalanlar atlanır.
 - Sudo doğrulama durumları ve üç deneme sınırı durum makinesinde vardır. Gerçek parola doğrulaması ve yetki aktarımı Aşama 6 kapsamındadır; bu nedenle orkestratör sudo komutlarını henüz yürütmez.
 - Textual arayüzü Aşama 5 kapsamındadır; bu aşama arayüzden bağımsız orkestrasyon API'sini sağlar.
-- Testler: `tests/test_state.py` ve `tests/test_orchestrator.py`.
+- Testler: `tests/test_state.py` ve `tests/test_orchestrator.py`; eylem alt durum callback'leri de `tests/test_actions.py` içinde doğrulanır. GitHub Actions / Python 3.11: **233 test geçti**.
