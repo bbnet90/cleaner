@@ -1,12 +1,12 @@
 # Süpürge
 
-Fedora için güvenli, kural tabanlı disk temizleme aracı. Terminalde çalışan bir arayüzü (Textual) vardır.
+Fedora için güvenli, kural tabanlı disk temizleme aracı. Hedeflenen terminal arayüzü Textual'dır.
 
 Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayılacağı ve nasıl temizleneceği bir kural dosyasında yazar. Varsayılan akış her zaman şudur: **tara, raporla, onayla, temizle**.
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1 (çekirdek: kurallar, güvenlik, yaş hesabı) ve Aşama 2 (tarama, açık dosya denetimi, rapor) tamamlandı. Şu an **hiçbir şey silmeyen** `report` komutu çalışır. Arayüz ve silme işlemleri sonraki aşamalarda eklenecek. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1 (çekirdek), Aşama 2 (tarama ve rapor) ve Aşama 3 (güvenli eylem motoru, çöp kutusu, günlük ve kilit) tamamlandı; test paketi Python 3.11 üzerinde 188 testten geçti. `execute_plan` henüz CLI veya Textual arayüzüne bağlanmadı. Kullanılabilir komut şu an yalnızca **hiçbir şey silmeyen** `report` komutudur. Durum makinesi, iş kuyruğu ve arayüz sonraki aşamalardadır. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
 
 ## Rapor alma (hiçbir şey silinmez)
 
