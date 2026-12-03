@@ -217,6 +217,7 @@ class SupurgeApp(App[None]):
             check = Checkbox(
                 f"{rule.name}{risk}",
                 value=rr.selected,
+                disabled=rule.method is Method.REPORT_ONLY,
                 id=f"check-{rule.id}",
                 classes="rule-check",
             )
@@ -420,6 +421,8 @@ class SupurgeApp(App[None]):
         elif button_id == "undo":
             self.run_worker(self._undo_worker(), name="undo", exclusive=True)
         elif button_id == "exit":
+            if self.orchestrator.state is AppState.SUMMARY:
+                self.orchestrator.exit()
             self.exit()
 
     async def _undo_worker(self) -> None:
