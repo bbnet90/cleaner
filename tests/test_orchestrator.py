@@ -174,3 +174,29 @@ def test_sudo_uc_yanlis_sonrasi_onayda_sudo_istegi_kalkar(monkeypatch, tmp_path)
     finally:
         app._release_lock()
         app.executor.shutdown(wait=True)
+
+
+
+def test_close_tarama_sirasinda_iptal_eder_ve_kilidi_birakir(monkeypatch, tmp_path):
+    import threading
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    started = threading.Event()
+
+    def slow_scan(rules, context, ages, now, cancel, progress):
+        started.set()
+        while not cancel.is_set():
+            cancel.wait(0.01)
+        return []
+
+    app = Orchestrator(tmp_path, scan_fn=slow_scan)
+    app.start()
+    assert started.wait(1)
+    app.close()
+    assert not app._lock_held
+
+    second = RunLock(tmp_path / ".local/state/supurge/lock")
+    second.acquire()
+    second.release()
+    assert app.executor._shutdown
