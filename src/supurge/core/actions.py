@@ -249,8 +249,10 @@ def execute_plan(
                         st = os.lstat(path)
                         if stat.S_ISDIR(st.st_mode):
                             skip(path, "klasör doğrudan silinmez")
+                            emit_state(action.rule_id, path, "ATLANDI")
                         elif not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
                             skip(path, "özel dosya")
+                            emit_state(action.rule_id, path, "ATLANDI")
                             emit_state(action.rule_id, path, "ATLANDI")
                         else:
                             emit_state(action.rule_id, path, "ÇALIŞIYOR")
