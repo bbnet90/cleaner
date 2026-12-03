@@ -54,6 +54,7 @@ class Orchestrator:
         self._execution_cancel = threading.Event()
         self._execution_done = threading.Event()
         self._execution_done.set()
+        self._lifecycle_lock = threading.Lock()
         self._scan_future: Future | None = None
         self._lock_held = False
         self._closed = False
@@ -211,13 +212,14 @@ class Orchestrator:
 
     def execute(self, *, progress=None, item_state=None) -> RunSummary:
         """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
-        if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
-            raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
-        plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
-        if any(action.needs_sudo for action in plan.actions):
-            raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
-        self._execution_cancel.clear()
-        self._execution_done.clear()
+        with self._lifecycle_lock:
+            if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
+                raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
+            plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
+            if any(action.needs_sudo for action in plan.actions):
+                raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
+            self._execution_cancel.clear()
+            self._execution_done.clear()
         try:
             try:
                 log = RunLog.create(self.state_dir)
@@ -280,9 +282,10 @@ class Orchestrator:
 
         Çalışan dosya eylemi kesilmez; mevcut eylem bitene kadar beklenir.
         """
-        if self._closed:
-            return
-        self._closed = True
+        with self._lifecycle_lock:
+            if self._closed:
+                return
+            self._closed = True
         if self.state is AppState.SCANNING:
             self._scan_cancel.set()
             if self._scan_future is not None:
