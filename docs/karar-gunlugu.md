@@ -52,7 +52,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
 | 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı (188 test geçti) |
 | 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (233 test geçti; gerçek sudo doğrulaması Aşama 6'da) |
-| 5 | Arayüz | Bekliyor |
+| 5 | Arayüz | Geliştiriliyor (ilk Textual akışı eklendi) |
 | 6 | Sudo kuralları | Bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
 | 8 | Artık klasörler | Bekliyor |
@@ -146,3 +146,16 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Sudo doğrulama durumları ve üç deneme sınırı durum makinesinde vardır. Gerçek parola doğrulaması ve yetki aktarımı Aşama 6 kapsamındadır; bu nedenle orkestratör sudo komutlarını henüz yürütmez.
 - Textual arayüzü Aşama 5 kapsamındadır; bu aşama arayüzden bağımsız orkestrasyon API'sini sağlar.
 - Testler: `tests/test_state.py` ve `tests/test_orchestrator.py`; eylem alt durum callback'leri de `tests/test_actions.py` içinde doğrulanır. GitHub Actions / Python 3.11: **233 test geçti**.
+
+
+### Aşama 5 — Textual arayüzü
+
+- Ana komut arayüzü başlatır; supurge ui aynı arayüzü açıkça açar. Salt okunur supurge report komutu korunur.
+- Tarama, orkestratörün tek iş parçacıklı tarama havuzunda yürür; arayüz tarama/eylem sırasında yanıt vermeye devam eder.
+- Kural seçimi, yaş filtresi, toplam boyut ve öğe sayısı canlı rapordan güncellenir.
+- Ayrıntılı rapor salt okunur ekranda açılır. Temizlikten önce seçili kural/öğe sayısı ve boyut gösterilerek açık onay alınır.
+- Eylem durumları ve ilerleme arayüzde gösterilir. İptal mevcut öğeyi bitirir ve kalan kuyruğu atlar.
+- Özet ekranı tamamlanan/atlanan/hatalı öğeleri, açılan ve çöp kutusuna taşınan alanı gösterir. Geri alma yalnızca çöp kutusu hareketleri için sunulur.
+- Arayüz kapanırken tarama iptal edilir; çalışan dosya eylemi kesilmez, tamamlanması beklenir ve çalışma kilidi bırakılır.
+- Sudo isteyen kurallar için gerçek parola doğrulaması henüz yoktur. Aşama 6'ya kadar bu kurallar kullanıcı onayıyla o çalışmadan çıkarılır; sudo komutu çalıştırılmaz.
+- İlk GitHub Actions denemesinde Textual VerticalScroll içe aktarım yeri hatalı bulundu ve düzeltildi. Aşama 5'in tamamlanması için son CI ve ekran akışı testleri bekleniyor.
