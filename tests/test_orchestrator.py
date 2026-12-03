@@ -168,8 +168,9 @@ def test_sudo_uc_yanlis_sonrasi_onayda_sudo_istegi_kalkar(monkeypatch, tmp_path)
         assert app.state is AppState.CONFIRMATION
         app.confirm_cleanup()
         assert app.state is AppState.RUNNING
-        with pytest.raises(OrchestratorError, match="sudo yürütücüsü"):
-            app.execute()
+        summary = app.execute()
+        assert summary.done == 0
+        assert app.state is AppState.SUMMARY
     finally:
         app._release_lock()
         app.executor.shutdown(wait=True)
