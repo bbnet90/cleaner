@@ -51,7 +51,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | 1 | Çekirdek: `models`, `rules`, `safety`, `age` | Tamamlandı |
 | 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
 | 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı (188 test geçti) |
-| 4 | Durum makinesi ve iş kuyruğu | Bekliyor (durum geçiş tablosu eksik) |
+| 4 | Durum makinesi ve iş kuyruğu | Devam ediyor (kullanıcı geçiş tablosu 2026-12-03 tarihinde eklendi) |
 | 5 | Arayüz | Bekliyor |
 | 6 | Sudo kuralları | Bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
@@ -88,6 +88,50 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 - `tests/test_actions.py` ve `tests/test_lock.py` eklendi. GitHub Actions / Python 3.11 doğrulaması: **188 test geçti**.
 - Gerçek Fedora makinesinde temizlik denemesi yapılmadı. Kullanıcı makinesi doğrulaması, sahte klasör kontrolü ve rapor incelemesi sonraki kabul adımı olarak açık kalır.
 
-### Aşama 4 ön koşulu
+### Aşama 4 — durum makinesi ve iş kuyruğu kararları
 
-- Devir notunda durum makinesi için karar günlüğündeki bir geçiş tablosuna atıf yapılıyor; ancak mevcut `main` sürümünde ve karar günlüğünün önceki sürümünde bu tablo bulunmuyor. Durumlar ve izinli geçişler tahmin edilerek kodlanmayacak. Aşama 4 başlamadan önce geçiş tablosu karar günlüğüne eklenmeli.
+Aşağıdaki geçiş tablosu kullanıcı tarafından 2026-12-03 tarihinde sağlanmıştır. Durum makinesi yalnızca bu olayları ve koşulları kabul eder; tabloda olmayan geçişler reddedilir.
+
+#### Üst düzey durum geçişleri
+
+| Durum | Olay | Sonraki durum | Not |
+| --- | --- | --- | --- |
+| BAŞLANGIÇ | kilit alındı | KURALLAR_YÜKLENİYOR | Kilit yoksa ikinci kopya olarak çıkar |
+| KURALLAR_YÜKLENİYOR | varsayılan kurallar geçerli | TARANIYOR | Kullanıcı kuralları hatalıysa uyarıyla devam |
+| KURALLAR_YÜKLENİYOR | varsayılan dosya bozuk | ÇIKIŞ | Kilit bırakılır |
+| TARANIYOR | tarama bitti | HAZIR | Arka planda çalışır, ilerleme canlı |
+| TARANIYOR | kullanıcı iptal etti | HAZIR | Bulunanlar gösterilir |
+| HAZIR | seçim ya da yaş değişti | HAZIR | Toplam yeniden hesaplanır |
+| HAZIR | raporla | RAPORLANIYOR | Hiçbir şeye dokunulmaz |
+| RAPORLANIYOR | kapat | HAZIR | |
+| HAZIR | temizle, seçim boş değil | ONAY_PANELİ | Seçim boşsa uyarı gösterilir |
+| HAZIR | yeniden tara | TARANIYOR | |
+| ONAY_PANELİ | iptal | HAZIR | |
+| ONAY_PANELİ | onayla, sudo kuralı seçili | ŞİFRE_DOĞRULAMA | Şifre kutusu aynı panelde |
+| ONAY_PANELİ | onayla, sudo kuralı yok | ÇALIŞTIRILIYOR | |
+| ŞİFRE_DOĞRULAMA | doğru şifre | ÇALIŞTIRILIYOR | |
+| ŞİFRE_DOĞRULAMA | yanlış şifre, 3 denemeden az | ŞİFRE_DOĞRULAMA | Kutu hata gösterir |
+| ŞİFRE_DOĞRULAMA | 3 yanlış ya da iptal | ONAY_PANELİ | Sudo kuralları bu çalışma için seçimden çıkarılır |
+| ÇALIŞTIRILIYOR | tüm eylemler bitti | ÖZET | Yetki kapatılır |
+| ÇALIŞTIRILIYOR | iptal | ÖZET | Çalışan eylem biter, kalanlar atlanır |
+| ÇALIŞTIRILIYOR | günlük yazılamadı | ÖZET | Hiçbir şey silinmeden önce olursa çalışma başlamaz |
+| ÖZET | geri al | ÖZET | Yalnızca çöp kutusuna taşınanlar geri gelir |
+| ÖZET | yeniden tara | TARANIYOR | |
+| ÖZET | çık | ÇIKIŞ | Kilit bırakılır |
+
+#### Eylem alt durumları
+
+Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞIYOR → BİTTİ | ATLANDI | HATA`. Yeniden doğrulama aşamasında yol güvenlik denetimi ve gerekiyorsa açık dosya denetimi yapılır. Açık dosya snapshot'ı tarama sonrasındaki eski görüntüden alınmaz; eylem kuyruğu başlamadan hemen önce yenilenir.
+
+#### Orkestrasyon kararları
+
+- Uygulama kilidi başlangıçta alınır ve ÇIKIŞ durumuna geçerken bırakılır. Varsayılan kural dosyası bozuksa kilit bırakılarak çıkılır.
+- Varsayılan kuralların yüklenmesi başarısızsa uygulama devam etmez. Kullanıcı kuralı hataları `load_rules` uyarıları olarak raporlanır ve geçerli kurallarla devam edilir.
+- Tarama arka plan iş parçacığında çalışır; ilerleme ve iptal `threading.Event`/callback üzerinden iletilir.
+- Seçim ve yaş değişiklikleri yalnızca HAZIR durumunda kabul edilir; toplam rapordan yeniden hesaplanır.
+- Raporlama salt okunurdur; rapor panelini kapatmak HAZIR durumuna döner.
+- Eylem kuyruğu sıralıdır. Eylem yürütülmeden önce açık dosya snapshot'ı yenilenir ve `execute_plan`'a verilir.
+- Günlük, eylem kuyruğuna başlamadan önce oluşturulur. Günlük oluşturulamıyorsa hiçbir eylem çalıştırılmaz.
+- İptal çalışan eylemin tamamlanmasına izin verir; `execute_plan` kalan öğeleri atlar.
+- Yetki/sudo doğrulaması ve Textual arayüzü bu aşamanın kapsamı değildir; Aşama 6 ve 5'te bağlanacaktır. Durum makinesi bu aşamaların durumlarını ve geçişlerini tanır.
+
