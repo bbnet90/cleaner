@@ -181,7 +181,10 @@ class Orchestrator:
     def confirm_cleanup(self):
         if self.state is not AppState.CONFIRMATION or self.report is None:
             raise OrchestratorError("onay paneli açık değil")
-        return self.machine.dispatch(Event.CONFIRM, needs_sudo=self.report.needs_sudo)
+        return self.machine.dispatch(
+            Event.CONFIRM,
+            needs_sudo=self.report.needs_sudo and not self.machine.sudo_excluded,
+        )
 
     def sudo_verified(self) -> None:
         """Aşama 6'nın doğruladığı başarılı yetkilendirmeyi durum makinesine bildirir."""
