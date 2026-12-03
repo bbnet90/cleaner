@@ -51,7 +51,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | 1 | Çekirdek: `models`, `rules`, `safety`, `age` | Tamamlandı |
 | 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
 | 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı (188 test geçti) |
-| 4 | Durum makinesi ve iş kuyruğu | Devam ediyor (kullanıcı geçiş tablosu 2026-12-03 tarihinde eklendi) |
+| 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (233 test geçti; gerçek sudo doğrulaması Aşama 6'da) |
 | 5 | Arayüz | Bekliyor |
 | 6 | Sudo kuralları | Bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
