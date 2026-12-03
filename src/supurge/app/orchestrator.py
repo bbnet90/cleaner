@@ -52,8 +52,11 @@ class Orchestrator:
         self.executor = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="supurge-scan")
         self._scan_cancel = threading.Event()
         self._execution_cancel = threading.Event()
+        self._execution_done = threading.Event()
+        self._execution_done.set()
         self._scan_future: Future | None = None
         self._lock_held = False
+        self._closed = False
         self.loaded: LoadResult | None = None
         self.context: SafetyContext | None = None
         self.scan_results = []
@@ -69,8 +72,8 @@ class Orchestrator:
 
     def start(self, progress: ProgressFn | None = None) -> Future:
         """Kilit alır, kuralları yükler ve taramayı arka planda başlatır."""
-        if self.state is not AppState.START:
-            raise OrchestratorError("uygulama zaten başlatılmış")
+        if self.state is not AppState.START or self._closed:
+            raise OrchestratorError("uygulama zaten başlatılmış veya kapatılmış")
         try:
             self.lock.acquire()
         except LockError:
@@ -116,7 +119,6 @@ class Orchestrator:
         try:
             self.scan_results = self._scan_future.result()
         except Exception as exc:
-            # Tarama hatası bir sonuç üretmediğinden kullanıcıya üst katmanda gösterilir.
             raise OrchestratorError(f"tarama başarısız: {exc}") from exc
         self.open_snapshot = self.snapshot_fn()
         self.report = self._build_current_report()
@@ -215,35 +217,36 @@ class Orchestrator:
         if any(action.needs_sudo for action in plan.actions):
             raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
         self._execution_cancel.clear()
+        self._execution_done.clear()
         try:
-            log = RunLog.create(self.state_dir)
-        except Exception:
-            self.machine.dispatch(Event.LOG_FAILED)
-            raise
-        try:
-            with log:
-                prune_runs(self.state_dir, keep=30)
-                # Snapshot, plan hazırlandıktan ve kullanıcı onayından sonra, eylem kuyruğu
-                # başlamadan hemen önce yenilenir; tarama snapshot'ı burada kullanılmaz.
-                fresh_snapshot = self.snapshot_fn()
-                self.summary = execute_plan(
-                    plan,
-                    self.context,
-                    log,
-                    open_snapshot=fresh_snapshot,
-                    progress=progress,
-                    item_state=item_state,
-                    cancel=self._execution_cancel,
-                )
-        except Exception:
-            # Günlük yazma hatası dahil çalışma özeti üst katmanda gösterilir.
-            if self.state is AppState.RUNNING:
+            try:
+                log = RunLog.create(self.state_dir)
+            except Exception:
                 self.machine.dispatch(Event.LOG_FAILED)
-            raise
-        self.machine.dispatch(
-            Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
-        )
-        return self.summary
+                raise
+            try:
+                with log:
+                    prune_runs(self.state_dir, keep=30)
+                    fresh_snapshot = self.snapshot_fn()
+                    self.summary = execute_plan(
+                        plan,
+                        self.context,
+                        log,
+                        open_snapshot=fresh_snapshot,
+                        progress=progress,
+                        item_state=item_state,
+                        cancel=self._execution_cancel,
+                    )
+            except Exception:
+                if self.state is AppState.RUNNING:
+                    self.machine.dispatch(Event.LOG_FAILED)
+                raise
+            self.machine.dispatch(
+                Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
+            )
+            return self.summary
+        finally:
+            self._execution_done.set()
 
     def undo(self, undo_fn: Callable | None = None):
         if self.state is not AppState.SUMMARY or not self.summary:
@@ -260,7 +263,7 @@ class Orchestrator:
         )
 
     def rescan(self, progress: ProgressFn | None = None) -> Future:
-        if self.state not in (AppState.READY, AppState.SUMMARY):
+        if self._closed or self.state not in (AppState.READY, AppState.SUMMARY):
             raise OrchestratorError("yeniden tarama bu durumda yapılamaz")
         self.machine.dispatch(Event.RESCAN)
         self.summary = None
@@ -270,9 +273,29 @@ class Orchestrator:
         if self.state is not AppState.SUMMARY:
             raise OrchestratorError("çıkış yalnızca ÖZET durumundan yapılabilir")
         self.machine.dispatch(Event.EXIT)
+        self.close()
+
+    def close(self) -> None:
+        """Arayüz kapanırken devam eden işi iptal eder ve kilidi güvenle bırakır.
+
+        Çalışan dosya eylemi kesilmez; mevcut eylem bitene kadar beklenir.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        if self.state is AppState.SCANNING:
+            self._scan_cancel.set()
+            if self._scan_future is not None:
+                try:
+                    self._scan_future.result()
+                except Exception:
+                    pass
+        if self.state is AppState.RUNNING:
+            self._execution_cancel.set()
+            self._execution_done.wait()
         self._release_lock()
         if self._owns_executor:
-            self.executor.shutdown(wait=False, cancel_futures=True)
+            self.executor.shutdown(wait=True, cancel_futures=True)
 
     def _release_lock(self) -> None:
         if self._lock_held:
