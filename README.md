@@ -6,7 +6,19 @@ Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayı
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1 (çekirdek: kurallar, güvenlik, yaş hesabı) tamamlandı. Arayüz ve silme işlemleri sonraki aşamalarda eklenecek. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1 (çekirdek: kurallar, güvenlik, yaş hesabı) ve Aşama 2 (tarama, açık dosya denetimi, rapor) tamamlandı. Şu an **hiçbir şey silmeyen** `report` komutu çalışır. Arayüz ve silme işlemleri sonraki aşamalarda eklenecek. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+
+## Rapor alma (hiçbir şey silinmez)
+
+```bash
+supurge report                          # varsayılan seçimle rapor
+supurge report --all --max-items 20     # kapalı kuralları da seçili göster, daha çok öğe listele
+supurge report --age tmp=1m --age app-cache-misc=1w   # yaş seçimini değiştir (1w, 1m, 3m)
+```
+
+Kurulum yapmadan denemek için proje klasöründe `python -m supurge report` da çalışır (önce `pip install -e ".[dev]"`).
+
+Raporda her kural için yöntem (siler, çöp kutusuna taşır, komut çalıştırır, yalnızca raporlar), yaş seçimi, öğe sayısı, boyut, en büyük öğeler, uyarılar ve açık uygulama bilgisi görünür. Sudo isteyen kurallarda dosya listesi çıkmaz, tahmini boyut ve çalışacak komut gösterilir.
 
 ## Neler yapacak
 
@@ -41,7 +53,7 @@ Python 3.11 ve üzeri gerekir.
 ```text
 src/supurge/
   core/    çekirdek mantık (arayüzden bağımsız)
-  app/     iş kuyruğu ve durum makinesi
+  app/     iş kuyruğu, durum makinesi, komut satırı
   ui/      Textual arayüzü
   data/    varsayılan kurallar (default_rules.toml)
 tests/     birim testleri
