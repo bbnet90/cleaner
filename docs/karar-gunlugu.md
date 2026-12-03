@@ -50,8 +50,8 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | --- | --- | --- |
 | 1 | Çekirdek: `models`, `rules`, `safety`, `age` | Tamamlandı |
 | 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
-| 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Sırada |
-| 4 | Durum makinesi ve iş kuyruğu | Bekliyor |
+| 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı (188 test geçti) |
+| 4 | Durum makinesi ve iş kuyruğu | Bekliyor (durum geçiş tablosu eksik) |
 | 5 | Arayüz | Bekliyor |
 | 6 | Sudo kuralları | Bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
@@ -76,3 +76,18 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 - Açık dosya denetimi tek bir anlık görüntü (snapshot) ile yapılır, eylem öncesi yeniden doğrulama 3. aşamada eklenecek.
 - `supurge report` komutu hiçbir şey silmez, aşama doğrulaması için kullanılır.
 - Test notu: sahte ev klasörü `/tmp` altında olamaz, çünkü `/tmp` kuralı korumalı klasörleri kapsayacağı için reddedilir.
+
+### Aşama 3 notları
+
+- `paths` ile durum, yapılandırma, kilit ve çöp kutusu yolları tek yerde tanımlandı.
+- `RunLock`, `fcntl.flock` ile ikinci Süpürge örneğini engeller. Kilit dosyası `0600`, üst klasör `0700` izinleriyle oluşturulur.
+- `RunLog` JSONL günlüklerini oluşturur; günlük açılamaz veya yazılamazsa eylem başlamaz. Çöp kutusu taşımaları geri alma için eşzamanlı diske yazılır ve eski günlükler sınırlandırılır.
+- `actions` planları güvenli sırada yürütür: doğrudan silme, çöp kutusuna taşıma, izinli komut, en son çöp kutusu temizliği. Her dosya eylemden hemen önce tekrar doğrulanır.
+- Farklı dosya sistemi taşıması atlanır; kopyala-sil geri dönüşü yoktur. İptal edildiğinde o anki öğe tamamlanır, kalan öğeler atlanır.
+- `undo_run` günlükteki çöp kutusu kayıtlarını ters sırayla geri yükler. Doğrudan silme ve komutlar geri alınamaz.
+- `tests/test_actions.py` ve `tests/test_lock.py` eklendi. GitHub Actions / Python 3.11 doğrulaması: **188 test geçti**.
+- Gerçek Fedora makinesinde temizlik denemesi yapılmadı. Kullanıcı makinesi doğrulaması, sahte klasör kontrolü ve rapor incelemesi sonraki kabul adımı olarak açık kalır.
+
+### Aşama 4 ön koşulu
+
+- Devir notunda durum makinesi için karar günlüğündeki bir geçiş tablosuna atıf yapılıyor; ancak mevcut `main` sürümünde ve karar günlüğünün önceki sürümünde bu tablo bulunmuyor. Durumlar ve izinli geçişler tahmin edilerek kodlanmayacak. Aşama 4 başlamadan önce geçiş tablosu karar günlüğüne eklenmeli.
