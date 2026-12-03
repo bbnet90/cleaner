@@ -136,7 +136,7 @@ class SupurgeApp(App[None]):
             id="intro",
         )
         yield Static("Başlatılıyor…", id="status")
-        yield ProgressBar(total=100, show_eta=False, id="scan-progress")
+        yield ProgressBar(total=None, show_eta=False, id="scan-progress")
         yield Static("Rapor hazırlanıyor…", id="totals")
         yield VerticalScroll(id="rules")
         with Vertical(id="summary-panel"):
@@ -175,6 +175,7 @@ class SupurgeApp(App[None]):
         self.query_one("#clean", Button).disabled = True
         self.query_one("#rescan", Button).disabled = True
         self.query_one("#cancel-scan", Button).disabled = False
+        self.query_one("#scan-progress", ProgressBar).display = True
         self.query_one("#rules", VerticalScroll).display = False
         self.query_one("#summary-panel").display = False
         self.run_worker(self._scan_worker(initial=initial), name="scan", exclusive=True)
@@ -195,6 +196,7 @@ class SupurgeApp(App[None]):
     async def _show_ready(self, report) -> None:
         self._set_status("Tarama tamamlandı. Seçimleri gözden geçir.")
         self.query_one("#cancel-scan", Button).disabled = True
+        self.query_one("#scan-progress", ProgressBar).display = False
         self.query_one("#clean", Button).disabled = report.selected_rules == 0
         self.query_one("#rescan", Button).disabled = False
         self.query_one("#rules", VerticalScroll).display = True
@@ -337,6 +339,7 @@ class SupurgeApp(App[None]):
 
     def _start_execution(self) -> None:
         self._set_status("Temizlik çalışıyor…")
+        self.query_one("#scan-progress", ProgressBar).display = True
         self.query_one("#clean", Button).disabled = True
         self.query_one("#cancel-execution", Button).disabled = False
         self.query_one("#cancel-execution", Button).display = True
@@ -375,6 +378,7 @@ class SupurgeApp(App[None]):
 
     def _show_summary(self, summary, error: str | None = None) -> None:
         self.query_one("#rules", VerticalScroll).display = False
+        self.query_one("#scan-progress", ProgressBar).display = False
         self.query_one("#totals", Static).display = False
         self.query_one("#summary-panel").display = True
         self.query_one("#cancel-execution", Button).disabled = True
