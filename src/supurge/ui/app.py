@@ -273,7 +273,10 @@ class SupurgeApp(App[None]):
         rule_id = event.select.id.removeprefix("age-")
         try:
             self.orchestrator.set_age(rule_id, str(event.value))
-            self._update_totals()
+            # Yaş eşiği tarama sonucunu etkiler; eski sonuçları yeniden etiketlemek yerine
+            # taramayı yeni eşikle baştan yap.
+            self._set_status("Yaş filtresi değişti; yeniden taranıyor…")
+            self._start_scan()
         except Exception as exc:
             self._set_status(f"Yaş filtresi güncellenemedi: {exc}")
 
