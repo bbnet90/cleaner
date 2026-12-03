@@ -47,7 +47,7 @@ class ConfirmScreen(ModalScreen[bool]):
         self.dismiss(event.button.id == "confirm")
 
 
-class SudoNoticeScreen(ModalScreen[None]):
+class SudoNoticeScreen(ModalScreen[bool]):
     """Aşama 6 gelene kadar sudo işlemlerini güvenli biçimde durdurur."""
 
     DEFAULT_CSS = """
@@ -67,10 +67,10 @@ class SudoNoticeScreen(ModalScreen[None]):
                 "diğer seçili kurallarla devam edebilirsin."
             )
             yield Button("Sudo kurallarını çıkar", variant="warning", id="exclude-sudo")
-            yield Button("Geri dön", id="back")
+            yield Button("Temizliği iptal et", id="back")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(None)
+        self.dismiss(event.button.id == "exclude-sudo")
 
 
 class ReportScreen(ModalScreen[None]):
@@ -155,6 +155,7 @@ class SupurgeApp(App[None]):
 
     async def on_mount(self) -> None:
         self.query_one("#summary-panel").display = False
+        self.query_one("#cancel-execution").display = False
         self.query_one("#cancel-scan").display = True
         self._set_status("Kurallar yükleniyor ve tarama başlıyor…")
         self._start_scan(initial=True)
@@ -183,6 +184,8 @@ class SupurgeApp(App[None]):
         try:
             future = self.orchestrator.start(self._scan_progress) if initial else self.orchestrator.rescan(self._scan_progress)
             await asyncio.wrap_future(future)
+            if self._closing:
+                return
             report = self.orchestrator.finish_scan()
             await self._show_ready(report)
         except Exception as exc:
@@ -314,8 +317,12 @@ class SupurgeApp(App[None]):
         elif transition.current is AppState.RUNNING:
             self._start_execution()
 
-    def _sudo_notice_result(self, _result: None) -> None:
+    def _sudo_notice_result(self, exclude_sudo: bool) -> None:
         self.orchestrator.sudo_cancelled()
+        if not exclude_sudo:
+            self.orchestrator.cancel_confirmation()
+            self._set_status("Temizlik iptal edildi.")
+            return
         self._set_status("Sudo isteyen kurallar bu çalışma için çıkarıldı.")
         self.push_screen(
             ConfirmScreen(
@@ -357,9 +364,11 @@ class SupurgeApp(App[None]):
                 progress=self._execution_progress,
                 item_state=self._item_state,
             )
-            self._show_summary(summary)
+            if not self._closing:
+                self._show_summary(summary)
         except Exception as exc:
-            self._show_summary(None, error=str(exc))
+            if not self._closing:
+                self._show_summary(None, error=str(exc))
 
     def _show_summary(self, summary, error: str | None = None) -> None:
         self.query_one("#rules", VerticalScroll).display = False
