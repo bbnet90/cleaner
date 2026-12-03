@@ -5,12 +5,11 @@ from __future__ import annotations
 import asyncio
 
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button, Checkbox, Footer, Header, Label, ProgressBar, Select, Static,
-    VerticalScroll,
-)
+    )
 
 from ..app.orchestrator import Orchestrator
 from ..app.state import AppState
