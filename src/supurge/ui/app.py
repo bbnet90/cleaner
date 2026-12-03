@@ -423,6 +423,8 @@ class SupurgeApp(App[None]):
         elif button_id == "exit":
             if self.orchestrator.state is AppState.SUMMARY:
                 self.orchestrator.exit()
+            else:
+                self._close_orchestrator()
             self.exit()
 
     async def _undo_worker(self) -> None:
@@ -433,7 +435,7 @@ class SupurgeApp(App[None]):
         except Exception as exc:
             self._set_status(f"Geri alma başarısız: {exc}")
 
-    async def on_unmount(self) -> None:
+    def _close_orchestrator(self) -> None:
         if self._closing:
             return
         self._closing = True
@@ -441,6 +443,10 @@ class SupurgeApp(App[None]):
             self.orchestrator.close()
         except Exception:
             pass
+
+    def action_quit(self) -> None:
+        self._close_orchestrator()
+        self.exit()
 
 
 def run() -> None:
