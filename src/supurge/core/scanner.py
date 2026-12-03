@@ -117,7 +117,7 @@ def _walk_files(
                     yield path, st
 
 
-def _tree_bytes(path: str) -> int:
+def tree_bytes(path: str) -> int:
     """Bir dosyanın ya da klasör ağacının diskte kapladığı toplam alan."""
     try:
         st = os.lstat(path)
@@ -174,7 +174,7 @@ def _scan_paths(
             size = disk_bytes(st)
             res.items.append(Item(
                 path=path, size=size, mtime=st.st_mtime, kind=_kind(st),
-                rule_id=rule.id, scope_root=scope,
+                rule_id=rule.id, scope_root=scope, root=root,
             ))
             res.total_bytes += size
             count += 1
@@ -215,10 +215,10 @@ def _scan_trash(
                 st = os.lstat(path)
             except OSError:
                 continue
-            size = _tree_bytes(path)
+            size = tree_bytes(path)
             res.items.append(Item(
                 path=path, size=size, mtime=st.st_mtime, kind=_kind(st), rule_id=rule.id,
-                tags=("çöp kutusu",), scope_root=trash, trash_info=info,
+                tags=("çöp kutusu",), scope_root=trash, root=trash, trash_info=info,
             ))
             res.total_bytes += size
     if unreadable:
