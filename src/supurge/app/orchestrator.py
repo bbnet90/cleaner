@@ -51,6 +51,7 @@ class Orchestrator:
         self._owns_executor = executor is None
         self.executor = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="supurge-scan")
         self._scan_cancel = threading.Event()
+        self._execution_cancel = threading.Event()
         self._scan_future: Future | None = None
         self._lock_held = False
         self.loaded: LoadResult | None = None
@@ -197,6 +198,12 @@ class Orchestrator:
     def cancel_confirmation(self) -> None:
         self.machine.dispatch(Event.CANCEL)
 
+    def cancel_execution(self) -> None:
+        """Çalışan eylemi kesmeden kalan kuyruğun atlanmasını ister."""
+        if self.state is not AppState.RUNNING:
+            raise OrchestratorError("çalışan temizlik yok")
+        self._execution_cancel.set()
+
     def execute(self, *, progress=None) -> RunSummary:
         """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
         if self.state is not AppState.RUNNING or self.report is None or self.context is None:
@@ -204,6 +211,7 @@ class Orchestrator:
         plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
         if any(action.needs_sudo for action in plan.actions):
             raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
+        self._execution_cancel.clear()
         try:
             log = RunLog.create(self.state_dir)
         except Exception:
@@ -221,6 +229,7 @@ class Orchestrator:
                     log,
                     open_snapshot=fresh_snapshot,
                     progress=progress,
+                    cancel=self._execution_cancel,
                 )
         except Exception:
             # Günlük yazma hatası dahil çalışma özeti üst katmanda gösterilir.
