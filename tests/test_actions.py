@@ -1,7 +1,6 @@
 """Aşama 3: plan ve güvenli eylem yürütme testleri."""
 
 import os
-import stat
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +26,7 @@ from supurge.core.models import (
 )
 from supurge.core.openfiles import OpenFilesSnapshot
 from supurge.core.report import Report, RuleReport
-from supurge.core.runlog import RunLog, read_events
+from supurge.core.runlog import RunLog, RunLogError, read_events
 from supurge.core.safety import SafetyContext
 from supurge.core.trashmgr import TrashError, TrashManager
 
@@ -123,12 +122,26 @@ def test_plan_farkli_kokleri_ayri_tutar(tmp_path):
     assert {action.root for action in plan.actions} == {str(first), str(second)}
 
 
-def test_plan_eylem_sirasi_sabit():
+def test_plan_eylem_sirasi_sabit(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
     rules = [
-        make_rule_report(make_rule("empty", Method.EMPTY_TRASH)),
-        make_rule_report(make_rule("command", Method.COMMAND), command=("dnf", "clean", "all")),
-        make_rule_report(make_rule("trash", Method.TRASH)),
-        make_rule_report(make_rule("delete", Method.DELETE)),
+        make_rule_report(
+            make_rule("empty", Method.EMPTY_TRASH),
+            items=[make_item(root / "empty", root, rule_id="empty")],
+        ),
+        make_rule_report(
+            make_rule("command", Method.COMMAND),
+            command=("dnf", "clean", "all"),
+        ),
+        make_rule_report(
+            make_rule("trash", Method.TRASH),
+            items=[make_item(root / "trash", root, rule_id="trash")],
+        ),
+        make_rule_report(
+            make_rule("delete", Method.DELETE),
+            items=[make_item(root / "delete", root, rule_id="delete")],
+        ),
     ]
 
     plan = build_plan(Report(rules=rules))
@@ -467,7 +480,7 @@ def test_execute_empty_trash_yalnizca_baslangic_snapshotini_siler(tmp_path, monk
     assert summary.results[0].skipped[0].reason == "çalışma başında çöp kutusunda değildi"
 
 
-def test_execute_command_sahte_calistirici_ile_calistirir():
+def test_execute_command_sahte_calistirici_ile_calistirir(tmp_path):
     calls = []
 
     def runner(argv, needs_sudo):
@@ -476,8 +489,8 @@ def test_execute_command_sahte_calistirici_ile_calistirir():
 
     action = Action(Method.COMMAND, "dnf", command=("dnf", "clean", "all"), needs_sudo=True)
 
-    with make_log(Path("/tmp") / f"supurge-actions-{os.getpid()}") as log:
-        summary = execute_plan(Plan((action,)), SafetyContext.build("/tmp"), log,
+    with make_log(tmp_path) as log:
+        summary = execute_plan(Plan((action,)), SafetyContext.build(str(tmp_path)), log,
                                command_runner=runner, now=1_800_000_000)
 
     assert calls == [(("dnf", "clean", "all"), True)]
@@ -573,8 +586,8 @@ def test_execute_gunluk_hatasi_yukariya_iletilir(tmp_path):
         path = tmp_path / "broken.jsonl"
 
         def write(self, event, sync=False):
-            raise actions.RunLogError("disk dolu")
+            raise RunLogError("disk dolu")
 
-    with pytest.raises(actions.RunLogError, match="disk dolu"):
+    with pytest.raises(RunLogError, match="disk dolu"):
         execute_plan(Plan(), SafetyContext.build(str(tmp_path)), BrokenLog(),
                      now=1_800_000_000)
