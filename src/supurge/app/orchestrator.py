@@ -1,0 +1,267 @@
+"""Uygulama orkestrasyonu: kilit, kural yükleme, arka plan tarama ve eylem kuyruğu.
+
+Textual katmanı bu sınıfa olay/callback bağlar; core katmanı UI'yi bilmez.
+"""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
+from typing import Callable
+
+from ..core.actions import build_plan, execute_plan
+from ..core.lock import LockError, RunLock
+from ..core.models import RunSummary
+from ..core.openfiles import OpenFilesSnapshot, take_snapshot
+from ..core.paths import lock_path, state_dir, user_rules_path
+from ..core.report import Report, build_report
+from ..core.rules import DefaultRulesError, LoadResult, load_rules
+from ..core.runlog import RunLog, prune_runs
+from ..core.safety import SafetyContext
+from ..core.scanner import ProgressFn, scan_all
+from .state import AppState, Event, StateMachine
+
+
+class OrchestratorError(RuntimeError):
+    """Uygulama akışı güvenli biçimde sürdürülemedi."""
+
+
+class Orchestrator:
+    """Tek çalışma oturumunu yöneten, arka plan taramalı iş kuyruğu."""
+
+    def __init__(
+        self,
+        home: str | Path | None = None,
+        *,
+        rules_path: str | Path | None = None,
+        scan_fn: Callable = scan_all,
+        snapshot_fn: Callable[[], OpenFilesSnapshot] = take_snapshot,
+        report_fn: Callable = build_report,
+        executor: ThreadPoolExecutor | None = None,
+    ) -> None:
+        self.home = Path(home) if home is not None else Path.home()
+        self.rules_path = Path(rules_path) if rules_path is not None else user_rules_path(self.home)
+        self.state_dir = state_dir(self.home)
+        self.scan_fn = scan_fn
+        self.snapshot_fn = snapshot_fn
+        self.report_fn = report_fn
+        self.machine = StateMachine()
+        self.lock = RunLock(lock_path(self.home))
+        self._owns_executor = executor is None
+        self.executor = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="supurge-scan")
+        self._scan_cancel = threading.Event()
+        self._scan_future: Future | None = None
+        self._lock_held = False
+        self.loaded: LoadResult | None = None
+        self.context: SafetyContext | None = None
+        self.scan_results = []
+        self.open_snapshot: OpenFilesSnapshot | None = None
+        self.report: Report | None = None
+        self.ages: dict[str, str] = {}
+        self.selected: set[str] = set()
+        self.summary: RunSummary | None = None
+
+    @property
+    def state(self) -> AppState:
+        return self.machine.state
+
+    def start(self, progress: ProgressFn | None = None) -> Future:
+        """Kilit alır, kuralları yükler ve taramayı arka planda başlatır."""
+        if self.state is not AppState.START:
+            raise OrchestratorError("uygulama zaten başlatılmış")
+        try:
+            self.lock.acquire()
+        except LockError:
+            self.machine.state = AppState.EXIT
+            raise
+        self._lock_held = True
+        self.machine.dispatch(Event.LOCK_ACQUIRED)
+        try:
+            self.loaded = load_rules(self.rules_path, str(self.home))
+        except DefaultRulesError:
+            self.machine.dispatch(Event.DEFAULT_RULES_INVALID)
+            self._release_lock()
+            raise
+        self.context = SafetyContext.build(str(self.home), self.loaded.never_touch)
+        self.machine.dispatch(Event.RULES_LOADED)
+        self.selected = {rule.id for rule in self.loaded.rules if rule.default}
+        return self._submit_scan(progress)
+
+    def _submit_scan(self, progress: ProgressFn | None = None) -> Future:
+        if self.loaded is None or self.context is None:
+            raise OrchestratorError("kurallar yüklenmedi")
+        self._scan_cancel = threading.Event()
+        self._scan_future = self.executor.submit(
+            self.scan_fn,
+            self.loaded.rules,
+            self.context,
+            dict(self.ages),
+            None,
+            self._scan_cancel,
+            progress,
+        )
+        return self._scan_future
+
+    def cancel_scan(self) -> None:
+        if self.state is not AppState.SCANNING:
+            raise OrchestratorError("tarama çalışmıyor")
+        self._scan_cancel.set()
+
+    def finish_scan(self) -> Report:
+        """Tarama sonucunu toplar, açık dosya görüntüsünü alır ve HAZIR'a geçer."""
+        if self.state is not AppState.SCANNING or self._scan_future is None:
+            raise OrchestratorError("bekleyen tarama yok")
+        try:
+            self.scan_results = self._scan_future.result()
+        except Exception as exc:
+            # Tarama hatası bir sonuç üretmediğinden kullanıcıya üst katmanda gösterilir.
+            raise OrchestratorError(f"tarama başarısız: {exc}") from exc
+        self.open_snapshot = self.snapshot_fn()
+        self.report = self._build_current_report()
+        event = Event.SCAN_CANCELLED if self._scan_cancel.is_set() else Event.SCAN_FINISHED
+        self.machine.dispatch(event)
+        return self.report
+
+    def _build_current_report(self) -> Report:
+        assert self.loaded is not None
+        return self.report_fn(
+            self.loaded.rules,
+            self.scan_results,
+            set(self.selected),
+            dict(self.ages),
+            self.open_snapshot,
+        )
+
+    def set_selected(self, rule_id: str, selected: bool) -> Report:
+        if self.state is not AppState.READY:
+            raise OrchestratorError("seçim yalnızca HAZIR durumunda değiştirilebilir")
+        known = {rule.id for rule in self.loaded.rules} if self.loaded else set()
+        if rule_id not in known:
+            raise KeyError(rule_id)
+        if selected:
+            self.selected.add(rule_id)
+        else:
+            self.selected.discard(rule_id)
+        self.machine.dispatch(Event.SELECTION_CHANGED)
+        self.report = self._build_current_report()
+        return self.report
+
+    def set_age(self, rule_id: str, choice: str) -> Report:
+        if self.state is not AppState.READY:
+            raise OrchestratorError("yaş seçimi yalnızca HAZIR durumunda değiştirilebilir")
+        known = {rule.id for rule in self.loaded.rules if rule.age} if self.loaded else set()
+        if rule_id not in known:
+            raise KeyError(rule_id)
+        from ..core.models import CLEANUP_AGES
+        if choice not in CLEANUP_AGES:
+            raise ValueError(f"geçersiz yaş seçimi: {choice}")
+        self.ages[rule_id] = choice
+        self.machine.dispatch(Event.AGE_CHANGED)
+        self.report = self._build_current_report()
+        return self.report
+
+    def show_report(self) -> None:
+        if self.state is not AppState.READY:
+            raise OrchestratorError("rapor yalnızca HAZIR durumunda açılabilir")
+        self.machine.dispatch(Event.REPORT)
+
+    def close_report(self) -> None:
+        self.machine.dispatch(Event.REPORT_CLOSED)
+
+    def begin_cleanup(self):
+        if self.state is not AppState.READY or self.report is None:
+            raise OrchestratorError("temizleme yalnızca HAZIR durumunda başlatılabilir")
+        return self.machine.dispatch(
+            Event.CLEAN,
+            selected_count=self.report.selected_rules,
+        )
+
+    def confirm_cleanup(self):
+        if self.state is not AppState.CONFIRMATION or self.report is None:
+            raise OrchestratorError("onay paneli açık değil")
+        return self.machine.dispatch(Event.CONFIRM, needs_sudo=self.report.needs_sudo)
+
+    def sudo_verified(self) -> None:
+        """Aşama 6'nın doğruladığı başarılı yetkilendirmeyi durum makinesine bildirir."""
+        if self.state is not AppState.PASSWORD:
+            raise OrchestratorError("şifre doğrulama beklenmiyor")
+        self.machine.dispatch(Event.PASSWORD_CORRECT)
+
+    def sudo_failed(self):
+        return self.machine.dispatch(Event.PASSWORD_WRONG)
+
+    def sudo_cancelled(self):
+        return self.machine.dispatch(Event.PASSWORD_CANCELLED)
+
+    def cancel_confirmation(self) -> None:
+        self.machine.dispatch(Event.CANCEL)
+
+    def execute(self, *, progress=None) -> RunSummary:
+        """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
+        if self.state is not AppState.RUNNING or self.report is None or self.context is None:
+            raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
+        plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
+        if any(action.needs_sudo for action in plan.actions):
+            raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
+        try:
+            log = RunLog.create(self.state_dir)
+        except Exception:
+            self.machine.dispatch(Event.LOG_FAILED)
+            raise
+        try:
+            prune_runs(self.state_dir, keep=30)
+            # Snapshot, plan hazırlandıktan ve kullanıcı onayından sonra, eylem kuyruğu
+            # başlamadan hemen önce yenilenir; tarama snapshot'ı burada kullanılmaz.
+            fresh_snapshot = self.snapshot_fn()
+            with log:
+                self.summary = execute_plan(
+                    plan,
+                    self.context,
+                    log,
+                    open_snapshot=fresh_snapshot,
+                    progress=progress,
+                )
+        except Exception:
+            # Günlük yazma hatası dahil çalışma özeti üst katmanda gösterilir.
+            if self.state is AppState.RUNNING:
+                self.machine.dispatch(Event.LOG_FAILED)
+            raise
+        self.machine.dispatch(
+            Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
+        )
+        return self.summary
+
+    def undo(self, undo_fn: Callable | None = None):
+        if self.state is not AppState.SUMMARY or not self.summary:
+            raise OrchestratorError("geri alınacak tamamlanmış çalışma yok")
+        if undo_fn is None:
+            from ..core.actions import undo_run
+            undo_fn = undo_run
+        from ..core.paths import trash_dir
+        from ..core.trashmgr import TrashManager
+        return undo_fn(
+            self.summary.log_path,
+            self.context,
+            TrashManager(trash_dir(self.home)),
+        )
+
+    def rescan(self, progress: ProgressFn | None = None) -> Future:
+        if self.state not in (AppState.READY, AppState.SUMMARY):
+            raise OrchestratorError("yeniden tarama bu durumda yapılamaz")
+        self.machine.dispatch(Event.RESCAN)
+        self.summary = None
+        return self._submit_scan(progress)
+
+    def exit(self) -> None:
+        if self.state is not AppState.SUMMARY:
+            raise OrchestratorError("çıkış yalnızca ÖZET durumundan yapılabilir")
+        self.machine.dispatch(Event.EXIT)
+        self._release_lock()
+        if self._owns_executor:
+            self.executor.shutdown(wait=False, cancel_futures=True)
+
+    def _release_lock(self) -> None:
+        if self._lock_held:
+            self.lock.release()
+            self._lock_held = False
