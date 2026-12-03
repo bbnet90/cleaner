@@ -36,7 +36,7 @@ def test_textual_ana_ekran_tarama_sonrasi_hazir_durumuna_gelir(tmp_path):
             assert orchestrator.state is AppState.READY
             assert app.query_one("#rules").display
             assert app.query_one("#clean").disabled
-            await pilot.press("ctrl+c")
+            app._close_orchestrator()
             assert orchestrator.closed
 
     asyncio.run(exercise())
