@@ -6,7 +6,7 @@ Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayı
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1 (çekirdek), Aşama 2 (tarama ve rapor) ve Aşama 3 (güvenli eylem motoru, çöp kutusu, günlük ve kilit) tamamlandı; test paketi Python 3.11 üzerinde 188 testten geçti. `execute_plan` henüz CLI veya Textual arayüzüne bağlanmadı. Kullanılabilir komut şu an yalnızca **hiçbir şey silmeyen** `report` komutudur. Durum makinesi, iş kuyruğu ve arayüz sonraki aşamalardadır. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1 (çekirdek), Aşama 2 (tarama ve rapor) ve Aşama 3 (güvenli eylem motoru, çöp kutusu, günlük ve kilit) tamamlandı; test paketi Python 3.11 üzerinde 188 testten geçti. `execute_plan` henüz CLI veya Textual arayüzüne bağlanmadı. Kullanılabilir komut şu an yalnızca **hiçbir şey silmeyen** `report` komutudur. Durum makinesi ve orkestratör Aşama 4 kapsamında geliştirildi ve inceleme PR'ındadır; Textual arayüzü henüz eklenmedi. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
 
 ## Rapor alma (hiçbir şey silinmez)
 
