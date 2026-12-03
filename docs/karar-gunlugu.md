@@ -49,8 +49,8 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | # | Aşama | Durum |
 | --- | --- | --- |
 | 1 | Çekirdek: `models`, `rules`, `safety`, `age` | Tamamlandı |
-| 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Sırada |
-| 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Bekliyor |
+| 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
+| 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Sırada |
 | 4 | Durum makinesi ve iş kuyruğu | Bekliyor |
 | 5 | Arayüz | Bekliyor |
 | 6 | Sudo kuralları | Bekliyor |
@@ -63,3 +63,16 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 - Veri modellerinden `Rule`, `Item`, `ScanResult`, `Action`, `Plan`, `Settings` tanımlı. `Selection`, `TrashSnapshot` ve `RunRecord` kendi aşamalarında (3 ve 4) eklenir.
 - `safety` modülü hem kural yollarını (yükleme anında) hem eylem yollarını (eylemden hemen önce) doğrular.
 - Okunamayan alt klasör bulunan klasörün yaşı bilinmiyor sayılır, böylece yanlışlıkla silinmez.
+
+### Aşama 2 notları
+
+- Boyutlar diskte kaplanan alandır (blok bazlı), `du` ile uyumludur.
+- Yalnızca normal dosyalar ve bağlantılar öğe sayılır. Socket, pipe ve aygıt dosyaları atlanır.
+- Joker içeren kurallarda kapsam kökü jokerden önceki klasördür (örn. `~/.cache/*` için `~/.cache`), böylece kök klasör eylem öncesi doğrulamada korunur.
+- Kök sembolik bağlantıysa kural o yolu atlar ve uyarı verir. Başka dosya sistemine geçilmez.
+- Çöp kutusunda atılma tarihi okunamayan öğe atlanır ve sayılır, bilgisiz dosya silinmez.
+- Komut kurallarında dosya listesi çıkmaz. Boyut tahmini: `dnf` için `/var/cache/libdnf5` ve `/var/cache/dnf`, `journalctl` için `/var/log/journal` (yaşa göre). Okunamıyorsa "yetkiyle hesaplanır" notu düşülür.
+- `Item` modeline `scope_root` ve `trash_info`, `ScanResult` modeline `size_known`, `command_preview` ve `notes` alanları eklendi.
+- Açık dosya denetimi tek bir anlık görüntü (snapshot) ile yapılır, eylem öncesi yeniden doğrulama 3. aşamada eklenecek.
+- `supurge report` komutu hiçbir şey silmez, aşama doğrulaması için kullanılır.
+- Test notu: sahte ev klasörü `/tmp` altında olamaz, çünkü `/tmp` kuralı korumalı klasörleri kapsayacağı için reddedilir.
