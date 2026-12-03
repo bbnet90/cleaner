@@ -61,7 +61,8 @@ class Item:
     rule_id: str
     tags: tuple[str, ...] = ()
     note: str = ""
-    scope_root: str = ""           # öğenin ait olduğu kural kökü (eylem öncesi doğrulama için)
+    scope_root: str = ""           # öğenin ait olduğu kapsam kökü (eylem öncesi doğrulama için)
+    root: str = ""                 # öğenin bulunduğu eşleşen kök (boş klasör temizliği bu kökün altında kalır)
     trash_info: str = ""           # çöp kutusu öğeleri için .trashinfo dosyasının yolu
 
 
@@ -86,8 +87,13 @@ class Action:
     kind: Method
     rule_id: str
     targets: tuple[str, ...] = ()
-    scope_root: str | None = None
+    scope_root: str | None = None   # eylem öncesi yol doğrulaması için kapsam
+    root: str | None = None         # eşleşen kök, boş klasör temizliğinin üst sınırı
     command: tuple[str, ...] = ()
+    needs_sudo: bool = False
+    min_age_days: float | None = None   # eylem anında yaş yeniden denetlenir
+    own_files_only: bool = False
+    skip_open_files: bool = False
 
 
 @dataclass(frozen=True)
@@ -100,3 +106,99 @@ class Settings:
     bigfile_threshold_mb: int = 500
     bigfile_age: str = "all"       # "all" | "3m" | "6m" | "1y"
     keep_runs: int = 30
+
+
+class ItemStatus(str, Enum):
+    DONE = "done"
+    SKIPPED = "skipped"
+    ERROR = "error"
+
+
+@dataclass(frozen=True)
+class TrashRecord:
+    """Çöp kutusuna taşınan bir öğe (geri alma için günlüğe yazılır)."""
+
+    original_path: str
+    trashed_name: str
+    trashed_path: str
+    info_path: str
+    scope_root: str = ""
+
+
+@dataclass(frozen=True)
+class TrashSnapshot:
+    """Çalışma başındaki çöp kutusu içeriği. Çöp kutusu temizliği yalnızca bu listeye dokunur."""
+
+    names: frozenset[str]
+    trash_dir: str
+    taken_at: float
+
+
+@dataclass
+class ItemResult:
+    path: str
+    status: ItemStatus
+    reason: str = ""
+
+
+_RESULT_CAP = 200  # sonuçta bellekte tutulan atlanan/hatalı öğe sayısı sınırı
+
+
+@dataclass
+class ActionResult:
+    rule_id: str
+    kind: Method
+    done: int = 0
+    freed_bytes: int = 0           # silinerek açılan alan
+    moved_bytes: int = 0           # çöp kutusuna taşınan (disk alanı açmaz)
+    skipped_count: int = 0
+    error_count: int = 0
+    skipped: list[ItemResult] = field(default_factory=list)
+    errors: list[ItemResult] = field(default_factory=list)
+    trash_moves: list[TrashRecord] = field(default_factory=list)
+    command_output: str = ""
+    returncode: int | None = None
+
+    def skip(self, path: str, reason: str) -> bool:
+        """Atlananı sayar. Ayrıntı sınırın altındaysa True döner (günlüğe yazılmalı)."""
+        self.skipped_count += 1
+        if len(self.skipped) < _RESULT_CAP:
+            self.skipped.append(ItemResult(path, ItemStatus.SKIPPED, reason))
+            return True
+        return False
+
+    def fail(self, path: str, reason: str) -> bool:
+        self.error_count += 1
+        if len(self.errors) < _RESULT_CAP:
+            self.errors.append(ItemResult(path, ItemStatus.ERROR, reason))
+            return True
+        return False
+
+
+@dataclass
+class RunSummary:
+    results: list[ActionResult] = field(default_factory=list)
+    started_at: float = 0.0
+    finished_at: float = 0.0
+    log_path: str = ""
+    cancelled: bool = False
+
+    @property
+    def done(self) -> int:
+        return sum(r.done for r in self.results)
+
+    @property
+    def freed_bytes(self) -> int:
+        return sum(r.freed_bytes for r in self.results)
+
+    @property
+    def moved_bytes(self) -> int:
+        return sum(r.moved_bytes for r in self.results)
+
+    @property
+    def skipped_count(self) -> int:
+        return sum(r.skipped_count for r in self.results)
+
+    @property
+    def error_count(self) -> int:
+        return sum(r.error_count for r in self.results)
