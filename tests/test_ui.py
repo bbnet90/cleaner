@@ -33,8 +33,9 @@ def test_textual_ana_ekran_tarama_sonrasi_hazir_durumuna_gelir(tmp_path):
         app = SupurgeApp(orchestrator)
         async with app.run_test() as pilot:
             await pilot.pause(0.1)
-            assert app.query_one("#status").renderable == "Tarama tamamlandı. Seçimleri gözden geçir."
+            assert orchestrator.state is AppState.READY
             assert app.query_one("#rules").display
+            assert app.query_one("#clean").disabled
         assert orchestrator.closed
 
     asyncio.run(exercise())
