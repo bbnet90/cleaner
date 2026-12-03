@@ -207,7 +207,7 @@ class Orchestrator:
             raise OrchestratorError("çalışan temizlik yok")
         self._execution_cancel.set()
 
-    def execute(self, *, progress=None) -> RunSummary:
+    def execute(self, *, progress=None, item_state=None) -> RunSummary:
         """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
         if self.state is not AppState.RUNNING or self.report is None or self.context is None:
             raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
@@ -221,17 +221,18 @@ class Orchestrator:
             self.machine.dispatch(Event.LOG_FAILED)
             raise
         try:
-            prune_runs(self.state_dir, keep=30)
-            # Snapshot, plan hazırlandıktan ve kullanıcı onayından sonra, eylem kuyruğu
-            # başlamadan hemen önce yenilenir; tarama snapshot'ı burada kullanılmaz.
-            fresh_snapshot = self.snapshot_fn()
             with log:
+                prune_runs(self.state_dir, keep=30)
+                # Snapshot, plan hazırlandıktan ve kullanıcı onayından sonra, eylem kuyruğu
+                # başlamadan hemen önce yenilenir; tarama snapshot'ı burada kullanılmaz.
+                fresh_snapshot = self.snapshot_fn()
                 self.summary = execute_plan(
                     plan,
                     self.context,
                     log,
                     open_snapshot=fresh_snapshot,
                     progress=progress,
+                    item_state=item_state,
                     cancel=self._execution_cancel,
                 )
         except Exception:
