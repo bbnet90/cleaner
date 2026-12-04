@@ -21,7 +21,11 @@ def verify_sudo_password(password: str, timeout: int = 10) -> SudoVerification:
     """Parolayı stdin üzerinden doğrular. Hiçbir çıktı veya parola kaydetmez."""
     if not password or "\x00" in password or "\n" in password or "\r" in password:
         return SudoVerification(False, "Geçersiz parola girdisi.")
-    secret = bytearray(password.encode("utf-8") + b"\n")
+    try:
+        secret = bytearray(password, "utf-8")
+    except UnicodeError:
+        return SudoVerification(False, "Geçersiz parola kodlaması.")
+    secret.append(10)
     try:
         result = subprocess.run(
             ["sudo", "-S", "-p", "", "-v"],
