@@ -207,7 +207,7 @@ def test_run_command_kabuksuz_ve_sudo_n_kullanir(monkeypatch):
 
     monkeypatch.setattr(actions.subprocess, "run", fake_run)
 
-    result = run_command(("dnf", "clean", "all"), needs_sudo=True)
+    result = run_command(("dnf", "clean", "all"), needs_sudo=True, sudo_authorized=True)
 
     assert result == CommandOutcome(0, "çıktı")
     assert called["argv"] == ("sudo", "-n", "dnf", "clean", "all")
@@ -491,7 +491,7 @@ def test_execute_command_sahte_calistirici_ile_calistirir(tmp_path):
 
     with make_log(tmp_path) as log:
         summary = execute_plan(Plan((action,)), SafetyContext.build(str(tmp_path)), log,
-                               command_runner=runner, now=1_800_000_000)
+                               command_runner=runner, now=1_800_000_000, sudo_authorized=True)
 
     assert calls == [(("dnf", "clean", "all"), True)]
     assert summary.done == 1
