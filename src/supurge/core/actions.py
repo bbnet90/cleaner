@@ -33,6 +33,7 @@ from .trashmgr import TrashError, TrashManager, default_trash_dir
 KIND_ORDER = {Method.DELETE: 0, Method.TRASH: 1, Method.COMMAND: 2, Method.EMPTY_TRASH: 3}
 
 ProgressFn = Callable[[str, int, int], None]   # kural kimliği, işlenen, toplam
+ItemStateFn = Callable[[str, str, str], None]  # kural, hedef, alt durum
 
 
 class PlanError(ValueError):
@@ -168,6 +169,7 @@ def execute_plan(
     command_runner: CommandRunner | None = None,
     cancel: threading.Event | None = None,
     progress: ProgressFn | None = None,
+    item_state: ItemStateFn | None = None,
     now: float | None = None,
 ) -> RunSummary:
     """Planı sırayla yürütür. Günlük (`log`) çağıran tarafından önceden oluşturulmuş olmalıdır."""
@@ -184,6 +186,14 @@ def execute_plan(
     def cancelled() -> bool:
         return cancel is not None and cancel.is_set()
 
+    def emit_state(rule_id: str, target: str, state: str) -> None:
+        if item_state is not None:
+            try:
+                item_state(rule_id, target, state)
+            except Exception:
+                # Görsel ilerleme callback'i güvenli eylem kuyruğunu durduramaz.
+                pass
+
     for action in plan.actions:
         res = ActionResult(action.rule_id, action.kind)
         summary.results.append(res)
@@ -199,24 +209,33 @@ def execute_plan(
                 log.write({"type": "error", "rule_id": action.rule_id, "path": path, "reason": reason})
 
         if action.kind is Method.COMMAND:
+            target = " ".join(action.command)
+            emit_state(action.rule_id, target, "BEKLİYOR")
+            emit_state(action.rule_id, target, "YENİDEN_DOĞRULANIYOR")
             if cancelled():
-                skip(" ".join(action.command), "iptal")
+                skip(target, "iptal")
+                emit_state(action.rule_id, target, "ATLANDI")
             else:
+                emit_state(action.rule_id, target, "ÇALIŞIYOR")
                 outcome = runner(action.command, action.needs_sudo)
                 res.returncode = outcome.returncode
                 res.command_output = outcome.output
                 if outcome.returncode == 0:
                     res.done += 1
+                    emit_state(action.rule_id, target, "BİTTİ")
                 else:
-                    fail(" ".join(action.command), f"çıkış kodu {outcome.returncode}: {outcome.output[-300:]}")
+                    fail(target, f"çıkış kodu {outcome.returncode}: {outcome.output[-300:]}")
+                    emit_state(action.rule_id, target, "HATA")
             log.write({"type": "action_end", "rule_id": action.rule_id, "returncode": res.returncode,
                        "done": res.done, "errors": res.error_count})
             continue
 
         deleted: list[str] = []
         for path in action.targets:
+            emit_state(action.rule_id, path, "BEKLİYOR")
             if cancelled():
                 skip(path, "iptal")
+                emit_state(action.rule_id, path, "ATLANDI")
                 processed += 1
                 continue
             try:
@@ -224,27 +243,38 @@ def execute_plan(
                     reason = _check_common(path, action, ctx, started, open_snapshot)
                     if reason:
                         skip(path, reason)
+                        emit_state(action.rule_id, path, "ATLANDI")
                     else:
+                        emit_state(action.rule_id, path, "YENİDEN_DOĞRULANIYOR")
                         st = os.lstat(path)
                         if stat.S_ISDIR(st.st_mode):
                             skip(path, "klasör doğrudan silinmez")
+                            emit_state(action.rule_id, path, "ATLANDI")
                         elif not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
                             skip(path, "özel dosya")
+                            emit_state(action.rule_id, path, "ATLANDI")
+                            emit_state(action.rule_id, path, "ATLANDI")
                         else:
+                            emit_state(action.rule_id, path, "ÇALIŞIYOR")
                             os.unlink(path)
                             res.done += 1
                             res.freed_bytes += disk_bytes(st)
                             deleted.append(path)
+                            emit_state(action.rule_id, path, "BİTTİ")
                 elif action.kind is Method.TRASH:
                     reason = _check_common(path, action, ctx, started, open_snapshot)
                     if reason:
                         skip(path, reason)
+                        emit_state(action.rule_id, path, "ATLANDI")
                     else:
+                        emit_state(action.rule_id, path, "YENİDEN_DOĞRULANIYOR")
                         size = tree_bytes(path)
+                        emit_state(action.rule_id, path, "ÇALIŞIYOR")
                         rec = mgr.trash(path, scope_root=action.scope_root or "", now=started)
                         res.done += 1
                         res.moved_bytes += size
                         res.trash_moves.append(rec)
+                        emit_state(action.rule_id, path, "BİTTİ")
                         log.write({"type": "trash_move", "rule_id": action.rule_id,
                                    "original": rec.original_path, "trashed_name": rec.trashed_name,
                                    "trashed_path": rec.trashed_path, "info_path": rec.info_path,
@@ -253,25 +283,34 @@ def execute_plan(
                     name = os.path.basename(path)
                     if os.path.normpath(os.path.dirname(path)) != mgr.files:
                         skip(path, "çöp kutusunun dışında")
+                        emit_state(action.rule_id, path, "ATLANDI")
                     elif name not in snapshot.names:
                         skip(path, "çalışma başında çöp kutusunda değildi")
+                        emit_state(action.rule_id, path, "ATLANDI")
                     elif not ctx.check_action_path(path, action.scope_root or ""):
                         skip(path, "güvenlik denetimi reddetti")
+                        emit_state(action.rule_id, path, "ATLANDI")
                     else:
                         age = trash_age_days(os.path.join(mgr.info, name + ".trashinfo"), started)
+                        emit_state(action.rule_id, path, "YENİDEN_DOĞRULANIYOR")
                         if action.min_age_days is not None and (age is None or age < action.min_age_days):
                             skip(path, "atılma tarihi yeterince eski değil ya da okunamadı")
+                            emit_state(action.rule_id, path, "ATLANDI")
                         else:
+                            emit_state(action.rule_id, path, "ÇALIŞIYOR")
                             size = tree_bytes(path)
                             mgr.remove_entry(name)
                             res.done += 1
                             res.freed_bytes += size
+                            emit_state(action.rule_id, path, "BİTTİ")
                             log.write({"type": "trash_removed", "rule_id": action.rule_id,
                                        "name": name, "bytes": size})
             except TrashError as e:
                 (skip if e.cross_device else fail)(path, str(e))
+                emit_state(action.rule_id, path, "ATLANDI" if e.cross_device else "HATA")
             except OSError as e:
                 fail(path, e.strerror or str(e))
+                emit_state(action.rule_id, path, "HATA")
             processed += 1
             if progress is not None:
                 progress(action.rule_id, processed, total)

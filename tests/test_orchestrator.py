@@ -1,0 +1,202 @@
+from pathlib import Path
+
+import pytest
+
+from supurge.app.orchestrator import Orchestrator, OrchestratorError
+from supurge.app.state import AppState, Event
+from supurge.core.lock import RunLock
+from supurge.core.models import Method, Rule
+from supurge.core.openfiles import OpenFilesSnapshot
+from supurge.core.report import Report, RuleReport
+from supurge.core.rules import DefaultRulesError, LoadResult
+
+
+def fake_loaded():
+    rule = Rule(
+        id="sample", name="Örnek", category="test", method=Method.TRASH,
+        paths=("/tmp/supurge-test",), default=True,
+    )
+    return LoadResult(rules=[rule])
+
+
+def fake_report(rules, results, selected, ages, snapshot):
+    rule = rules[0]
+    is_selected = rule.id in selected
+    rr = RuleReport(
+        rule=rule, selected=is_selected, age_choice=None, items=[],
+        skipped_open=[], total_bytes=0, size_known=True, warnings=[], notes=[],
+        command_preview=(), running_apps=[],
+    )
+    return Report(
+        rules=[rr],
+        selected_rules=1 if is_selected else 0,
+        needs_sudo=False,
+    )
+
+
+def test_orkestrator_kilit_tarama_rapor_eylem_ve_cikis_sirasi(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    snapshots = []
+
+    def take_snapshot():
+        snap = OpenFilesSnapshot(frozenset(), False, float(len(snapshots) + 1))
+        snapshots.append(snap)
+        return snap
+
+    app = Orchestrator(
+        tmp_path,
+        scan_fn=lambda *args: [],
+        snapshot_fn=take_snapshot,
+        report_fn=fake_report,
+    )
+    try:
+        future = app.start()
+        assert future.done()
+        assert app.state is AppState.SCANNING
+        report = app.finish_scan()
+        assert app.state is AppState.READY
+        assert report.selected_rules == 1
+        assert len(snapshots) == 1
+
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        summary = app.execute()
+        assert app.state is AppState.SUMMARY
+        assert summary.done == 0
+        assert len(snapshots) == 2
+        assert app.open_snapshot.taken_at == 1.0  # tarama snapshot'ı ayrı tutuldu
+
+        lock = RunLock(tmp_path / ".local/state/supurge/lock")
+        with pytest.raises(Exception):
+            lock.acquire()
+        app.exit()
+        assert app.state is AppState.EXIT
+        lock.acquire()
+        lock.release()
+    finally:
+        if app.state is not AppState.EXIT:
+            if app.state is AppState.SUMMARY:
+                app.exit()
+            else:
+                app._release_lock()
+
+
+def test_varsayilan_kural_hatasi_kilidi_birakir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(
+        module, "load_rules",
+        lambda *args: (_ for _ in ()).throw(DefaultRulesError("bozuk varsayılan")),
+    )
+    app = Orchestrator(tmp_path, scan_fn=lambda *args: [])
+    with pytest.raises(DefaultRulesError):
+        app.start()
+    assert app.state is AppState.EXIT
+    lock = RunLock(tmp_path / ".local/state/supurge/lock")
+    lock.acquire()
+    lock.release()
+    app.executor.shutdown(wait=True)
+
+
+def test_kilit_alinamazsa_ikinci_uygulama_cikisa_gider(tmp_path):
+    path = tmp_path / ".local/state/supurge/lock"
+    held = RunLock(path)
+    held.acquire()
+    app = Orchestrator(tmp_path, scan_fn=lambda *args: [])
+    try:
+        with pytest.raises(Exception):
+            app.start()
+        assert app.state is AppState.EXIT
+    finally:
+        held.release()
+        app.executor.shutdown(wait=True)
+
+
+def test_taze_snapshot_eylem_oncesi_alinir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    seen = []
+
+    def snapshot():
+        result = OpenFilesSnapshot(frozenset(), False, float(len(seen) + 1))
+        seen.append(result)
+        return result
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [], snapshot_fn=snapshot, report_fn=fake_report
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        app.execute()
+        assert [item.taken_at for item in seen] == [1.0, 2.0]
+    finally:
+        if app.state is AppState.SUMMARY:
+            app.exit()
+        else:
+            app._release_lock()
+
+
+def test_sudo_uc_yanlis_sonrasi_onayda_sudo_istegi_kalkar(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [], snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        assert app.state is AppState.PASSWORD
+        app.sudo_failed()
+        app.sudo_failed()
+        app.sudo_failed()
+        assert app.state is AppState.CONFIRMATION
+        app.confirm_cleanup()
+        assert app.state is AppState.RUNNING
+        summary = app.execute()
+        assert summary.done == 0
+        assert app.state is AppState.SUMMARY
+    finally:
+        app._release_lock()
+        app.executor.shutdown(wait=True)
+
+
+
+def test_close_tarama_sirasinda_iptal_eder_ve_kilidi_birakir(monkeypatch, tmp_path):
+    import threading
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    started = threading.Event()
+
+    def slow_scan(rules, context, ages, now, cancel, progress):
+        started.set()
+        while not cancel.is_set():
+            cancel.wait(0.01)
+        return []
+
+    app = Orchestrator(tmp_path, scan_fn=slow_scan)
+    app.start()
+    assert started.wait(1)
+    app.close()
+    assert not app._lock_held
+
+    second = RunLock(tmp_path / ".local/state/supurge/lock")
+    second.acquire()
+    second.release()
+    assert app.executor._shutdown

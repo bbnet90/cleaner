@@ -1,16 +1,18 @@
 # Süpürge
 
-Fedora için güvenli, kural tabanlı disk temizleme aracı. Terminalde çalışan bir arayüzü (Textual) vardır.
+Fedora için güvenli, kural tabanlı disk temizleme aracı. Etkileşimli terminal arayüzü Textual ile hazırlanır.
 
 Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayılacağı ve nasıl temizleneceği bir kural dosyasında yazar. Varsayılan akış her zaman şudur: **tara, raporla, onayla, temizle**.
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1 (çekirdek: kurallar, güvenlik, yaş hesabı) ve Aşama 2 (tarama, açık dosya denetimi, rapor) tamamlandı. Şu an **hiçbir şey silmeyen** `report` komutu çalışır. Arayüz ve silme işlemleri sonraki aşamalarda eklenecek. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1–5 tamamlandı; GitHub Actions / Python 3.11 üzerinde 236 test geçti. Textual arayüzü tarama, kural/yaş seçimi, ayrıntılı rapor, açık temizlik onayı, işlem ilerlemesi, özet ve çöp kutusundan geri alma akışlarını sunar. Gerçek sudo parola doğrulaması Aşama 6'da bağlanacak; bu sürümde sudo isteyen kurallar arayüzden çalıştırılmaz. Gerçek Fedora makinesinde yıkıcı işlem doğrulaması ve terminalde elle kabul testi henüz yapılmadı. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
 
-## Rapor alma (hiçbir şey silinmez)
+## Kullanım
 
 ```bash
+supurge                 # etkileşimli Textual arayüzü
+supurge ui              # aynı arayüzü açıkça başlat
 supurge report                          # varsayılan seçimle rapor
 supurge report --all --max-items 20     # kapalı kuralları da seçili göster, daha çok öğe listele
 supurge report --age tmp=1m --age app-cache-misc=1w   # yaş seçimini değiştir (1w, 1m, 3m)

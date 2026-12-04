@@ -36,6 +36,19 @@ def test_gecersiz_yas_secimi(monkeypatch, tmp_path, capsys):
     assert "Geçersiz yaş" in capsys.readouterr().err
 
 
-def test_komutsuz_calisinca_yardim(capsys):
+def test_komutsuz_calisinca_arayuzu_acar(monkeypatch):
+    from supurge.ui import app
+
+    calls = []
+    monkeypatch.setattr(app, "run", lambda: calls.append(True))
     assert main([]) == 0
-    assert "report" in capsys.readouterr().out
+    assert calls == [True]
+
+
+def test_ui_alt_komutu_arayuzu_acar(monkeypatch):
+    from supurge.ui import app
+
+    calls = []
+    monkeypatch.setattr(app, "run", lambda: calls.append(True))
+    assert main(["ui"]) == 0
+    assert calls == [True]
