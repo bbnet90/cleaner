@@ -239,3 +239,17 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
     finally:
         app._release_lock()
         app.executor.shutdown(wait=True)
+
+
+
+def test_uygulama_root_olarak_baslatilamaz(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module.os, "geteuid", lambda: 0)
+    app = Orchestrator(tmp_path, scan_fn=lambda *args: [])
+    try:
+        with pytest.raises(OrchestratorError, match="root olarak başlatılamaz"):
+            app.start()
+        assert not app._lock_held
+    finally:
+        app.executor.shutdown(wait=True)
