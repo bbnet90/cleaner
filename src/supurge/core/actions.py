@@ -55,7 +55,7 @@ def run_command(
 ) -> CommandOutcome:
     """İzinli komutu kabuksuz çalıştırır; sudo için önceden doğrulanmış yetki ister."""
     argv = tuple(argv)
-    if not argv or argv[0] not in ALLOWED_COMMANDS or any("\\x00" in arg for arg in argv):
+    if not argv or argv[0] not in ALLOWED_COMMANDS or any("\x00" in arg for arg in argv):
         return CommandOutcome(126, "komuta izin yok")
     if needs_sudo and not sudo_authorized:
         return CommandOutcome(126, "sudo yetkisi doğrulanmadı")
