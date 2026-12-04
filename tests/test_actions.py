@@ -633,3 +633,19 @@ def test_eylem_durum_callback_hatasi_temizligi_durdurmaz(tmp_path):
 
     assert summary.done == 1
     assert not file.exists()
+
+
+
+def test_run_command_sudo_yetkisi_olmadan_subprocess_cagirilmaz(monkeypatch):
+    called = []
+    monkeypatch.setattr(actions.subprocess, "run", lambda *a, **k: called.append(True))
+    result = run_command(("dnf", "clean", "all"), needs_sudo=True)
+    assert result.returncode == 126
+    assert called == []
+
+
+def test_sudo_eylemi_yetki_olmadan_plan_yurutulamaz(tmp_path):
+    action = Action(Method.COMMAND, "dnf", command=("dnf", "clean", "all"), needs_sudo=True)
+    with make_log(tmp_path) as log:
+        with pytest.raises(PlanError, match="sudo yetkisi"):
+            execute_plan(Plan((action,)), SafetyContext.build(str(tmp_path)), log)
