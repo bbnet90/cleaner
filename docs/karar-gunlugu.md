@@ -50,9 +50,9 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | --- | --- | --- |
 | 1 | Çekirdek: `models`, `rules`, `safety`, `age` | Tamamlandı |
 | 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
-| 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı (188 test geçti) |
-| 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (233 test geçti; gerçek sudo doğrulaması Aşama 6'da) |
-| 5 | Arayüz | Tamamlandı (236 test geçti; gerçek Fedora kabul testi açık) |
+| 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı |
+| 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (gerçek sudo doğrulaması Aşama 6'da) |
+| 5 | Arayüz | Tamamlandı (236 toplam (235 geçti, 1 atlandı); gerçek Fedora kabul testi açık) |
 | 6 | Sudo kuralları | Bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
 | 8 | Artık klasörler | Bekliyor |
@@ -85,7 +85,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 - `actions` planları güvenli sırada yürütür: doğrudan silme, çöp kutusuna taşıma, izinli komut, en son çöp kutusu temizliği. Her dosya eylemden hemen önce tekrar doğrulanır.
 - Farklı dosya sistemi taşıması atlanır; kopyala-sil geri dönüşü yoktur. İptal edildiğinde o anki öğe tamamlanır, kalan öğeler atlanır.
 - `undo_run` günlükteki çöp kutusu kayıtlarını ters sırayla geri yükler. Doğrudan silme ve komutlar geri alınamaz.
-- `tests/test_actions.py` ve `tests/test_lock.py` eklendi. GitHub Actions / Python 3.11 doğrulaması: **188 test geçti**.
+- `tests/test_actions.py` ve `tests/test_lock.py` eklendi. Bu aşamadaki test kapsamı, sonraki aşamalarda eklenen orkestrasyon ve arayüz testleriyle genişletildi.
 - Gerçek Fedora makinesinde temizlik denemesi yapılmadı. Kullanıcı makinesi doğrulaması, sahte klasör kontrolü ve rapor incelemesi sonraki kabul adımı olarak açık kalır.
 
 ### Aşama 4 — durum makinesi ve iş kuyruğu kararları
@@ -145,7 +145,7 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Çalışma günlüğü oluşturulamadan eylem planı yürütülmez. İptal sinyali `execute_plan`'a iletilir; mevcut öğe bitirilir, kalanlar atlanır.
 - Sudo doğrulama durumları ve üç deneme sınırı durum makinesinde vardır. Gerçek parola doğrulaması ve yetki aktarımı Aşama 6 kapsamındadır; bu nedenle orkestratör sudo komutlarını henüz yürütmez.
 - Textual arayüzü Aşama 5 kapsamındadır; bu aşama arayüzden bağımsız orkestrasyon API'sini sağlar.
-- Testler: `tests/test_state.py` ve `tests/test_orchestrator.py`; eylem alt durum callback'leri de `tests/test_actions.py` içinde doğrulanır. GitHub Actions / Python 3.11: **233 test geçti**.
+- Testler: `tests/test_state.py` ve `tests/test_orchestrator.py`; eylem alt durum callback'leri de `tests/test_actions.py` içinde doğrulanır. Bu aşamadaki test kapsamı, Aşama 5'teki arayüz testleriyle genişletildi.
 
 
 ### Aşama 5 — Textual arayüzü
@@ -158,5 +158,5 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Özet ekranı tamamlanan/atlanan/hatalı öğeleri, açılan ve çöp kutusuna taşınan alanı gösterir. Geri alma yalnızca çöp kutusu hareketleri için sunulur.
 - Arayüz kapanırken tarama iptal edilir; çalışan dosya eylemi kesilmez, tamamlanması beklenir ve çalışma kilidi bırakılır.
 - Sudo isteyen kurallar için gerçek parola doğrulaması henüz yoktur. Aşama 6'ya kadar bu kurallar kullanıcı onayıyla o çalışmadan çıkarılır; sudo komutu çalıştırılmaz.
-- İlk GitHub Actions denemesinde Textual VerticalScroll içe aktarım yeri hatalı bulundu ve düzeltildi. Son CI doğrulaması: Python 3.11 üzerinde 236 test geçti.
+- İlk GitHub Actions denemesinde Textual VerticalScroll içe aktarım yeri hatalı bulundu ve düzeltildi. Son CI doğrulaması: Python 3.11 üzerinde **236 toplam (235 geçti, 1 atlandı)**.
 - Otomatik UI testi uygulamanın oluşturulmasını ve kapanış temizliğini doğrular. Gerçek terminal boyutları, etkileşimli kullanım ve Fedora makinesinde güvenli kabul testi ayrıca yapılmalıdır.
