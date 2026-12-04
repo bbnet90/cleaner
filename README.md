@@ -6,7 +6,7 @@ Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayı
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1–5 tamamlandı. Aşama 6 (sudo güvenliği) `stage-6-sudo-security` dalında uygulanıyor; PR ve CI doğrulaması bekleniyor. Bu aşamada maskeli parola girişi, stdin üzerinden `sudo -v` doğrulaması, üç deneme sınırı, yalnızca izinli komutların `sudo -n` ile yürütülmesi ve çalışma sonunda `sudo -k` ile timestamp kapatma eklendi. **Gerçek Fedora kabul testi açık:** gerçek Fedora makinesinde temizlik/taşıma davranışı ve terminalde elle kullanım henüz doğrulanmadı. Güncel test sonucu birleştirme sonrası CI ile güncellenecek. Aşama kararları için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1–5 tamamlandı. Aşama 6 (sudo güvenliği) `stage-6-sudo-security` dalında uygulanıyor; CI doğrulaması başarılı: **247 test geçti, 0 atlandı** (Python 3.11); PR birleştirme bekliyor. Bu aşamada maskeli parola girişi, stdin üzerinden `sudo -v` doğrulaması, üç deneme sınırı, yalnızca izinli komutların `sudo -n` ile yürütülmesi ve çalışma sonunda `sudo -k` ile timestamp kapatma eklendi. **Gerçek Fedora kabul testi açık:** gerçek Fedora makinesinde temizlik/taşıma davranışı ve terminalde elle kullanım henüz doğrulanmadı. Aşama 6 dalındaki güncel CI sonucu: **247 toplam (247 geçti, 0 atlandı)**. Aşama kararları için `docs/karar-gunlugu.md` dosyasına bak.
 
 ## Kullanım
 
