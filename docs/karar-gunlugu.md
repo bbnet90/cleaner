@@ -53,7 +53,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı |
 | 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (gerçek sudo doğrulaması Aşama 6'da) |
 | 5 | Arayüz | Tamamlandı (236 toplam (236 geçti, 0 atlandı); gerçek Fedora kabul testi açık) |
-| 6 | Sudo kuralları | Uygulandı; 247 test geçti, PR birleştirme bekliyor |
+| 6 | Sudo kuralları | Uygulandı; 249 test geçti, PR birleştirme bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
 | 8 | Artık klasörler | Bekliyor |
 | 9 | Cila ve paketleme | Bekliyor |
@@ -170,4 +170,4 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Maskeli Textual parola ekranı en fazla üç deneme sunar. İptal veya üç başarısız deneme, sudo kurallarını o çalışma için dışarı alır; kalan işlemler için ayrı bir onay gerekir.
 - Her yeni temizlik oturumunda önceki sudo dışlama ve deneme durumu sıfırlanır. Uygulama root olarak başlatılmayı reddeder.
 - Yürütme tamamlandığında veya hata ile sonlandığında `sudo -k` ile kimlik doğrulama timestamp'i kapatılmaya çalışılır. Parola hiçbir günlük alanına yazılmaz.
-- Otomatik testler sahte subprocess ve sahte doğrulama kullanır; gerçek sudo veya sistem temizliği çalıştırmaz. PR CI sonucu: Python 3.11 üzerinde **247 toplam (247 geçti, 0 atlandı)**. Gerçek Fedora kabul testi ayrıca açık kalır.
+- Otomatik testler sahte subprocess ve sahte doğrulama kullanır; gerçek sudo veya sistem temizliği çalıştırmaz. PR CI sonucu: Python 3.11 üzerinde **249 toplam (249 geçti, 0 atlandı)**. Gerçek Fedora kabul testi ayrıca açık kalır.
