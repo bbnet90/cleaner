@@ -6,7 +6,7 @@ Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayı
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1–5 tamamlandı; GitHub Actions / Python 3.11 üzerinde 236 test geçti. Textual arayüzü tarama, kural/yaş seçimi, ayrıntılı rapor, açık temizlik onayı, işlem ilerlemesi, özet ve çöp kutusundan geri alma akışlarını sunar. Gerçek sudo parola doğrulaması Aşama 6'da bağlanacak; bu sürümde sudo isteyen kurallar arayüzden çalıştırılmaz. Gerçek Fedora makinesinde yıkıcı işlem doğrulaması ve terminalde elle kabul testi henüz yapılmadı. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1–5 tamamlandı; test sonucu: **236 toplam (235 geçti, 1 atlandı)** (GitHub Actions / Python 3.11). Textual arayüzü tarama, kural/yaş seçimi, ayrıntılı rapor, açık temizlik onayı, işlem ilerlemesi, özet ve çöp kutusundan geri alma akışlarını sunar. Gerçek sudo parola doğrulaması Aşama 6'da bağlanacak; bu sürümde sudo isteyen kurallar arayüzden çalıştırılmaz. **Gerçek Fedora kabul testi açık:** gerçek Fedora makinesinde temizlik/taşıma davranışı ve terminalde elle kullanım henüz doğrulanmadı. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
 
 ## Kullanım
 
