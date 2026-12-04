@@ -285,3 +285,41 @@ def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapa
     assert revoked == [True]
     assert not app._sudo_authorized
     assert not app._lock_held
+
+
+
+def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+    from supurge.core.sudo import SudoVerification
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    revoked = []
+    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+    monkeypatch.setattr(
+        module, "build_plan",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid plan")),
+    )
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [],
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        app.verify_sudo("test-password")
+        with pytest.raises(ValueError, match="invalid plan"):
+            app.execute()
+        assert revoked == [True]
+        assert not app._sudo_authorized
+    finally:
+        app.close()
