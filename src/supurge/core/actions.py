@@ -49,18 +49,26 @@ class CommandOutcome:
 CommandRunner = Callable[[tuple[str, ...], bool], CommandOutcome]
 
 
-def run_command(argv: tuple[str, ...], needs_sudo: bool, timeout: int = 900) -> CommandOutcome:
-    """Komutu kabuksuz çalıştırır. Sudo gerekiyorsa `sudo -n` kullanılır (şifre sormaz)."""
-    full = (("sudo", "-n") if needs_sudo else ()) + tuple(argv)
+def run_command(
+    argv: tuple[str, ...], needs_sudo: bool, timeout: int = 900, *,
+    sudo_authorized: bool = False,
+) -> CommandOutcome:
+    """İzinli komutu kabuksuz çalıştırır; sudo için önceden doğrulanmış yetki ister."""
+    argv = tuple(argv)
+    if not argv or argv[0] not in ALLOWED_COMMANDS or any("\\x00" in arg for arg in argv):
+        return CommandOutcome(126, "komuta izin yok")
+    if needs_sudo and not sudo_authorized:
+        return CommandOutcome(126, "sudo yetkisi doğrulanmadı")
+    full = (("sudo", "-n") if needs_sudo else ()) + argv
     try:
         p = subprocess.run(full, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=timeout, check=False)
     except FileNotFoundError:
-        return CommandOutcome(127, f"komut bulunamadı: {full[0]}")
+        return CommandOutcome(127, "komut bulunamadı")
     except subprocess.TimeoutExpired:
         return CommandOutcome(124, "zaman aşımı")
     except OSError as e:
-        return CommandOutcome(126, str(e))
+        return CommandOutcome(126, e.strerror or "komut başlatılamadı")
     return CommandOutcome(p.returncode, (p.stdout + p.stderr).strip()[-2000:])
 
 
@@ -100,8 +108,10 @@ def build_plan(report: Report, exclude_sudo: bool = False) -> Plan:
     return Plan(tuple(actions))
 
 
-def validate_plan(plan: Plan) -> None:
+def validate_plan(plan: Plan, *, sudo_authorized: bool = False) -> None:
     for a in plan.actions:
+        if a.needs_sudo and not sudo_authorized:
+            raise PlanError("sudo yetkisi doğrulanmadı")
         if a.kind is Method.COMMAND:
             if not a.command or a.command[0] not in ALLOWED_COMMANDS:
                 raise PlanError(f"komuta izin yok: {a.command[:1]}")
@@ -171,9 +181,10 @@ def execute_plan(
     progress: ProgressFn | None = None,
     item_state: ItemStateFn | None = None,
     now: float | None = None,
+    sudo_authorized: bool = False,
 ) -> RunSummary:
-    """Planı sırayla yürütür. Günlük (`log`) çağıran tarafından önceden oluşturulmuş olmalıdır."""
-    validate_plan(plan)
+    """Planı sırayla yürütür. Sudo eylemleri açıkça doğrulanmış yetki gerektirir."""
+    validate_plan(plan, sudo_authorized=sudo_authorized)
     started = time.time() if now is None else now
     mgr = trash or TrashManager(default_trash_dir(ctx.home))
     snapshot = mgr.snapshot(started)           # çöp kutusu temizliği yalnızca bunlara dokunur
@@ -217,7 +228,13 @@ def execute_plan(
                 emit_state(action.rule_id, target, "ATLANDI")
             else:
                 emit_state(action.rule_id, target, "ÇALIŞIYOR")
-                outcome = runner(action.command, action.needs_sudo)
+                if command_runner is None:
+                    outcome = run_command(
+                        action.command, action.needs_sudo,
+                        sudo_authorized=sudo_authorized,
+                    )
+                else:
+                    outcome = runner(action.command, action.needs_sudo)
                 res.returncode = outcome.returncode
                 res.command_output = outcome.output
                 if outcome.returncode == 0:
