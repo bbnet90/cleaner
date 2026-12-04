@@ -253,3 +253,35 @@ def test_uygulama_root_olarak_baslatilamaz(monkeypatch, tmp_path):
         assert not app._lock_held
     finally:
         app.executor.shutdown(wait=True)
+
+
+
+def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapatilir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+    from supurge.core.sudo import SudoVerification
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    revoked = []
+    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [],
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    app.start().result()
+    app.finish_scan()
+    app.begin_cleanup()
+    app.confirm_cleanup()
+    app.verify_sudo("test-password")
+    assert app._sudo_authorized
+    app.close()
+    assert revoked == [True]
+    assert not app._sudo_authorized
+    assert not app._lock_held
