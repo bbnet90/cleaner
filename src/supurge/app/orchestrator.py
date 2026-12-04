@@ -5,6 +5,7 @@ Textual katmanı bu sınıfa olay/callback bağlar; core katmanı UI'yi bilmez.
 
 from __future__ import annotations
 
+import os
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -20,6 +21,7 @@ from ..core.rules import DefaultRulesError, LoadResult, load_rules
 from ..core.runlog import RunLog, prune_runs
 from ..core.safety import SafetyContext
 from ..core.scanner import ProgressFn, scan_all
+from ..core.sudo import revoke_sudo_timestamp, verify_sudo_password
 from .state import AppState, Event, StateMachine
 
 
@@ -66,6 +68,8 @@ class Orchestrator:
         self.ages: dict[str, str] = {}
         self.selected: set[str] = set()
         self.summary: RunSummary | None = None
+        self._sudo_authorized = False
+        self.sudo_error = ""
 
     @property
     def state(self) -> AppState:
@@ -75,6 +79,8 @@ class Orchestrator:
         """Kilit alır, kuralları yükler ve taramayı arka planda başlatır."""
         if self.state is not AppState.START or self._closed:
             raise OrchestratorError("uygulama zaten başlatılmış veya kapatılmış")
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            raise OrchestratorError("Süpürge root olarak başlatılamaz; normal kullanıcıyla çalıştır.")
         try:
             self.lock.acquire()
         except LockError:
@@ -176,6 +182,8 @@ class Orchestrator:
     def begin_cleanup(self):
         if self.state is not AppState.READY or self.report is None:
             raise OrchestratorError("temizleme yalnızca HAZIR durumunda başlatılabilir")
+        self._sudo_authorized = False
+        self.sudo_error = ""
         return self.machine.dispatch(
             Event.CLEAN,
             selected_count=self.report.selected_rules,
@@ -189,16 +197,33 @@ class Orchestrator:
             needs_sudo=self.report.needs_sudo and not self.machine.sudo_excluded,
         )
 
-    def sudo_verified(self) -> None:
-        """Aşama 6'nın doğruladığı başarılı yetkilendirmeyi durum makinesine bildirir."""
+    def verify_sudo(self, password: str):
+        """Parolayı core katmanında doğrular; parolayı saklamaz veya günlüğe yazmaz."""
         if self.state is not AppState.PASSWORD:
             raise OrchestratorError("şifre doğrulama beklenmiyor")
-        self.machine.dispatch(Event.PASSWORD_CORRECT)
+        result = verify_sudo_password(password)
+        with self._lifecycle_lock:
+            # Kapanış parola doğrulamasıyla yarışırsa oluşan sudo timestamp'ini
+            # hemen kapat ve durum makinesini kapanmış oturumda ilerletme.
+            if self._closed or self.state is not AppState.PASSWORD:
+                if result.authorized:
+                    revoke_sudo_timestamp()
+                return None
+            if result.authorized:
+                self._sudo_authorized = True
+                self.sudo_error = ""
+                self.machine.dispatch(Event.PASSWORD_CORRECT)
+                return None
+            self._sudo_authorized = False
+            self.sudo_error = result.reason
+            return self.sudo_failed()
 
     def sudo_failed(self):
+        self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_WRONG)
 
     def sudo_cancelled(self):
+        self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_CANCELLED)
 
     def cancel_confirmation(self) -> None:
@@ -211,44 +236,55 @@ class Orchestrator:
         self._execution_cancel.set()
 
     def execute(self, *, progress=None, item_state=None) -> RunSummary:
-        """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
-        with self._lifecycle_lock:
-            if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
-                raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
-            plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
-            if any(action.needs_sudo for action in plan.actions):
-                raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
-            self._execution_cancel.clear()
-            self._execution_done.clear()
+        """Onaylanmış planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
         try:
+            with self._lifecycle_lock:
+                if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
+                    raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
+                plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
+                if any(action.needs_sudo for action in plan.actions) and not self._sudo_authorized:
+                    raise OrchestratorError("sudo yetkisi doğrulanmadı; yetkili işlem başlatılamaz")
+                self._execution_cancel.clear()
+                self._execution_done.clear()
             try:
-                log = RunLog.create(self.state_dir)
-            except Exception:
-                self.machine.dispatch(Event.LOG_FAILED)
-                raise
-            try:
-                with log:
-                    prune_runs(self.state_dir, keep=30)
-                    fresh_snapshot = self.snapshot_fn()
-                    self.summary = execute_plan(
-                        plan,
-                        self.context,
-                        log,
-                        open_snapshot=fresh_snapshot,
-                        progress=progress,
-                        item_state=item_state,
-                        cancel=self._execution_cancel,
-                    )
-            except Exception:
-                if self.state is AppState.RUNNING:
+                try:
+                    log = RunLog.create(self.state_dir)
+                except Exception:
                     self.machine.dispatch(Event.LOG_FAILED)
-                raise
-            self.machine.dispatch(
-                Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
-            )
-            return self.summary
-        finally:
-            self._execution_done.set()
+                    raise
+                try:
+                    with log:
+                        prune_runs(self.state_dir, keep=30)
+                        fresh_snapshot = self.snapshot_fn()
+                        self.summary = execute_plan(
+                            plan,
+                            self.context,
+                            log,
+                            open_snapshot=fresh_snapshot,
+                            progress=progress,
+                            item_state=item_state,
+                            cancel=self._execution_cancel,
+                            sudo_authorized=self._sudo_authorized,
+                        )
+                except Exception:
+                    if self.state is AppState.RUNNING:
+                        self.machine.dispatch(Event.LOG_FAILED)
+                    raise
+                self.machine.dispatch(
+                    Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
+                )
+                return self.summary
+            finally:
+                if self._sudo_authorized:
+                    revoke_sudo_timestamp()
+                self._sudo_authorized = False
+                self._execution_done.set()
+        except Exception:
+            # Plan kurma/ön kontrolleri de doğrulama sonrasında hata verebilir.
+            if self._sudo_authorized:
+                revoke_sudo_timestamp()
+                self._sudo_authorized = False
+            raise
 
     def undo(self, undo_fn: Callable | None = None):
         if self.state is not AppState.SUMMARY or not self.summary:
@@ -296,6 +332,10 @@ class Orchestrator:
         if self.state is AppState.RUNNING:
             self._execution_cancel.set()
             self._execution_done.wait()
+        # Doğrulama bittiği halde yürütme henüz başlamadıysa da timestamp kapatılır.
+        if self._sudo_authorized:
+            revoke_sudo_timestamp()
+            self._sudo_authorized = False
         self._release_lock()
         if self._owns_executor:
             self.executor.shutdown(wait=True, cancel_futures=True)

@@ -53,7 +53,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı |
 | 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (gerçek sudo doğrulaması Aşama 6'da) |
 | 5 | Arayüz | Tamamlandı (236 toplam (236 geçti, 0 atlandı); gerçek Fedora kabul testi açık) |
-| 6 | Sudo kuralları | Bekliyor |
+| 6 | Sudo kuralları | Uygulandı; 249 test geçti, PR birleştirme bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
 | 8 | Artık klasörler | Bekliyor |
 | 9 | Cila ve paketleme | Bekliyor |
@@ -160,3 +160,14 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Sudo isteyen kurallar için gerçek parola doğrulaması henüz yoktur. Aşama 6'ya kadar bu kurallar kullanıcı onayıyla o çalışmadan çıkarılır; sudo komutu çalıştırılmaz.
 - İlk GitHub Actions denemesinde Textual VerticalScroll içe aktarım yeri hatalı bulundu ve düzeltildi. Son CI doğrulaması: Python 3.11 üzerinde **236 toplam (236 geçti, 0 atlandı)**.
 - Otomatik UI testi uygulamanın oluşturulmasını ve kapanış temizliğini doğrular. Gerçek terminal boyutları, etkileşimli kullanım ve Fedora makinesinde güvenli kabul testi ayrıca yapılmalıdır.
+
+
+### Aşama 6 — sudo güvenliği
+
+- Sudo doğrulaması `core/sudo.py` içinde, arayüzden bağımsızdır. Parola yalnızca `sudo -S -p "" -v` stdin akışına verilir; stdout/stderr toplanmaz. Boş, satır sonu veya NUL içeren parola girdisi reddedilir.
+- Parola doğrulandıktan sonra yetkili komutlar parola almadan `sudo -n` ile çalıştırılır. Sudo gerektiren planlar doğrulanmış yetki olmadan hem plan doğrulamasında hem komut yürütücüsünde reddedilir.
+- İzin listesi `dnf`, `flatpak`, `journalctl` ile sınırlıdır; komutlar argüman listesi olarak çalışır, kabuk kullanılmaz.
+- Maskeli Textual parola ekranı en fazla üç deneme sunar. İptal veya üç başarısız deneme, sudo kurallarını o çalışma için dışarı alır; kalan işlemler için ayrı bir onay gerekir.
+- Her yeni temizlik oturumunda önceki sudo dışlama ve deneme durumu sıfırlanır. Uygulama root olarak başlatılmayı reddeder.
+- Yürütme tamamlandığında veya hata ile sonlandığında `sudo -k` ile kimlik doğrulama timestamp'i kapatılmaya çalışılır. Parola hiçbir günlük alanına yazılmaz.
+- Otomatik testler sahte subprocess ve sahte doğrulama kullanır; gerçek sudo veya sistem temizliği çalıştırmaz. PR CI sonucu: Python 3.11 üzerinde **249 toplam (249 geçti, 0 atlandı)**. Gerçek Fedora kabul testi ayrıca açık kalır.

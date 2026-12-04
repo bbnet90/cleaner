@@ -200,3 +200,126 @@ def test_close_tarama_sirasinda_iptal_eder_ve_kilidi_birakir(monkeypatch, tmp_pa
     second.acquire()
     second.release()
     assert app.executor._shutdown
+
+
+
+def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+    from supurge.core.sudo import SudoVerification
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    revoked = []
+    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [],
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        assert app.state is AppState.PASSWORD
+        assert app.verify_sudo("not-stored") is None
+        assert app.state is AppState.RUNNING
+        assert app._sudo_authorized
+        summary = app.execute()
+        assert app.state is AppState.SUMMARY
+        assert summary.error_count == 0
+        assert revoked == [True]
+        assert not app._sudo_authorized
+    finally:
+        app._release_lock()
+        app.executor.shutdown(wait=True)
+
+
+
+def test_uygulama_root_olarak_baslatilamaz(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module.os, "geteuid", lambda: 0)
+    app = Orchestrator(tmp_path, scan_fn=lambda *args: [])
+    try:
+        with pytest.raises(OrchestratorError, match="root olarak başlatılamaz"):
+            app.start()
+        assert not app._lock_held
+    finally:
+        app.executor.shutdown(wait=True)
+
+
+
+def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapatilir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+    from supurge.core.sudo import SudoVerification
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    revoked = []
+    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [],
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    app.start().result()
+    app.finish_scan()
+    app.begin_cleanup()
+    app.confirm_cleanup()
+    app.verify_sudo("test-password")
+    assert app._sudo_authorized
+    app.close()
+    assert revoked == [True]
+    assert not app._sudo_authorized
+    assert not app._lock_held
+
+
+
+def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+    from supurge.core.sudo import SudoVerification
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    revoked = []
+    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+    monkeypatch.setattr(
+        module, "build_plan",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid plan")),
+    )
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [],
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        app.verify_sudo("test-password")
+        with pytest.raises(ValueError, match="invalid plan"):
+            app.execute()
+        assert revoked == [True]
+        assert not app._sudo_authorized
+    finally:
+        app.close()
