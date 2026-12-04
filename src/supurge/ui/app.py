@@ -8,7 +8,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Checkbox, Footer, Header, Label, ProgressBar, Select, Static,
+    Button, Checkbox, Footer, Header, Input, Label, ProgressBar, Select, Static,
     )
 
 from ..app.orchestrator import Orchestrator
@@ -46,30 +46,52 @@ class ConfirmScreen(ModalScreen[bool]):
         self.dismiss(event.button.id == "confirm")
 
 
-class SudoNoticeScreen(ModalScreen[bool]):
-    """Aşama 6 gelene kadar sudo işlemlerini güvenli biçimde durdurur."""
+class SudoPasswordScreen(ModalScreen[str | None]):
+    """Sudo parolasını maskeli alır; hiçbir yerde saklamaz."""
 
     DEFAULT_CSS = """
-    SudoNoticeScreen { align: center middle; }
-    SudoNoticeScreen > Vertical {
+    SudoPasswordScreen { align: center middle; }
+    SudoPasswordScreen > Vertical {
         width: 72; max-width: 90%; height: auto;
         border: thick $warning; background: $surface; padding: 1 2;
     }
+    SudoPasswordScreen #sudo-password { margin: 1 0; }
+    SudoPasswordScreen #sudo-password-actions { height: auto; align-horizontal: right; }
     """
+
+    def __init__(self, attempts_left: int = 3, error: str = "") -> None:
+        super().__init__()
+        self.attempts_left = attempts_left
+        self.error = error
 
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Label("Yönetici izni gerekiyor")
-            yield Static(
-                "Seçili kurallardan en az biri sudo istiyor. Gerçek parola doğrulaması "
-                "Aşama 6'da bağlanacak. Şimdilik sudo kurallarını bu çalışmadan çıkarıp "
-                "diğer seçili kurallarla devam edebilirsin."
-            )
-            yield Button("Sudo kurallarını çıkar", variant="warning", id="exclude-sudo")
-            yield Button("Temizliği iptal et", id="back")
+            yield Static("Seçili kurallardan en az biri sistem yöneticisi izni istiyor.")
+            if self.error:
+                yield Static(self.error)
+            yield Static(f"Kalan parola denemesi: {self.attempts_left}")
+            yield Input(placeholder="Sudo parolası", password=True, id="sudo-password")
+            with Horizontal(id="sudo-password-actions"):
+                yield Button("İptal", id="sudo-cancel")
+                yield Button("Doğrula", variant="warning", id="sudo-verify")
+
+    def _submit(self) -> None:
+        field = self.query_one("#sudo-password", Input)
+        password = field.value
+        field.value = ""
+        self.dismiss(password)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "exclude-sudo")
+        if event.button.id == "sudo-verify":
+            self._submit()
+        elif event.button.id == "sudo-cancel":
+            self.query_one("#sudo-password", Input).value = ""
+            self.dismiss(None)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "sudo-password":
+            self._submit()
 
 
 class ReportScreen(ModalScreen[None]):
@@ -318,24 +340,58 @@ class SupurgeApp(App[None]):
             return
         transition = self.orchestrator.confirm_cleanup()
         if transition.current is AppState.PASSWORD:
-            self.push_screen(SudoNoticeScreen(), callback=self._sudo_notice_result)
+            self._show_sudo_password()
         elif transition.current is AppState.RUNNING:
             self._start_execution()
 
-    def _sudo_notice_result(self, exclude_sudo: bool) -> None:
-        self.orchestrator.sudo_cancelled()
-        if not exclude_sudo:
+    def _show_sudo_password(self, error: str = "") -> None:
+        attempts_left = self.orchestrator.machine.max_password_attempts - self.orchestrator.machine.password_attempts
+        self.push_screen(
+            SudoPasswordScreen(attempts_left=max(1, attempts_left), error=error),
+            callback=self._sudo_password_result,
+        )
+
+    def _sudo_password_result(self, password: str | None) -> None:
+        if password is None:
+            transition = self.orchestrator.sudo_cancelled()
+            self._confirm_without_sudo(transition.warning)
+            return
+        self.run_worker(self._verify_sudo_worker(password), name="sudo-verify", exclusive=True)
+
+    async def _verify_sudo_worker(self, password: str) -> None:
+        try:
+            transition = await asyncio.to_thread(self.orchestrator.verify_sudo, password)
+        finally:
+            password = ""
+        if self._closing:
+            return
+        if self.orchestrator.state is AppState.PASSWORD:
+            error = self.orchestrator.sudo_error or (transition.warning if transition else "Parola doğrulanamadı.")
+            self._show_sudo_password(error)
+        elif self.orchestrator.state is AppState.CONFIRMATION:
+            self._confirm_without_sudo("Üç başarısız deneme nedeniyle sudo kuralları çıkarıldı.")
+        elif self.orchestrator.state is AppState.RUNNING:
+            self._start_execution()
+
+    def _confirm_without_sudo(self, reason: str | None = None) -> None:
+        message = (
+            f"{reason or 'Sudo doğrulaması iptal edildi.'}\n\n"
+            "Sudo isteyen kurallar bu çalışma için çıkarılacak. Kalan seçili kurallarla devam edilsin mi?"
+        )
+        self.push_screen(
+            ConfirmScreen(message, title="Sudo kurallarını çıkar"),
+            callback=self._sudo_exclusion_confirmation,
+        )
+
+    def _sudo_exclusion_confirmation(self, confirmed: bool) -> None:
+        if not confirmed:
             self.orchestrator.cancel_confirmation()
             self._set_status("Temizlik iptal edildi.")
             return
-        self._set_status("Sudo isteyen kurallar bu çalışma için çıkarıldı.")
-        self.push_screen(
-            ConfirmScreen(
-                "Sudo isteyen kurallar çıkarıldı. Kalan seçili kurallarla devam edilsin mi?",
-                title="Yeni onay",
-            ),
-            callback=self._confirmation_result,
-        )
+        transition = self.orchestrator.confirm_cleanup()
+        if transition.current is AppState.RUNNING:
+            self._set_status("Sudo isteyen kurallar çıkarıldı; kalan işlemler başlıyor.")
+            self._start_execution()
 
     def _start_execution(self) -> None:
         self._set_status("Temizlik çalışıyor…")
