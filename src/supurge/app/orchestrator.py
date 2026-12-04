@@ -211,13 +211,6 @@ class Orchestrator:
         self.sudo_error = result.reason
         return self.sudo_failed()
 
-    def sudo_verified(self) -> None:
-        """Yalnızca test/uygulama içi geçiş; gerçek doğrulama verify_sudo üzerinden yapılır."""
-        if self.state is not AppState.PASSWORD:
-            raise OrchestratorError("şifre doğrulama beklenmiyor")
-        self._sudo_authorized = True
-        self.machine.dispatch(Event.PASSWORD_CORRECT)
-
     def sudo_failed(self):
         self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_WRONG)
