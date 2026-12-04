@@ -236,54 +236,55 @@ class Orchestrator:
         self._execution_cancel.set()
 
     def execute(self, *, progress=None, item_state=None) -> RunSummary:
-        """Onaylanmış sudo'suz planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
-        with self._lifecycle_lock:
-            if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
-                raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
-            plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
-            if any(action.needs_sudo for action in plan.actions) and not self._sudo_authorized:
-                raise OrchestratorError("sudo yetkisi doğrulanmadı; yetkili işlem başlatılamaz")
-            self._execution_cancel.clear()
-            self._execution_done.clear()
+        """Onaylanmış planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
+        try:
+            with self._lifecycle_lock:
+                if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
+                    raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
+                plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
+                if any(action.needs_sudo for action in plan.actions) and not self._sudo_authorized:
+                    raise OrchestratorError("sudo yetkisi doğrulanmadı; yetkili işlem başlatılamaz")
+                self._execution_cancel.clear()
+                self._execution_done.clear()
+            try:
+                try:
+                    log = RunLog.create(self.state_dir)
+                except Exception:
+                    self.machine.dispatch(Event.LOG_FAILED)
+                    raise
+                try:
+                    with log:
+                        prune_runs(self.state_dir, keep=30)
+                        fresh_snapshot = self.snapshot_fn()
+                        self.summary = execute_plan(
+                            plan,
+                            self.context,
+                            log,
+                            open_snapshot=fresh_snapshot,
+                            progress=progress,
+                            item_state=item_state,
+                            cancel=self._execution_cancel,
+                            sudo_authorized=self._sudo_authorized,
+                        )
+                except Exception:
+                    if self.state is AppState.RUNNING:
+                        self.machine.dispatch(Event.LOG_FAILED)
+                    raise
+                self.machine.dispatch(
+                    Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
+                )
+                return self.summary
+            finally:
+                if self._sudo_authorized:
+                    revoke_sudo_timestamp()
+                self._sudo_authorized = False
+                self._execution_done.set()
         except Exception:
             # Plan kurma/ön kontrolleri de doğrulama sonrasında hata verebilir.
             if self._sudo_authorized:
                 revoke_sudo_timestamp()
                 self._sudo_authorized = False
             raise
-        try:
-            try:
-                log = RunLog.create(self.state_dir)
-            except Exception:
-                self.machine.dispatch(Event.LOG_FAILED)
-                raise
-            try:
-                with log:
-                    prune_runs(self.state_dir, keep=30)
-                    fresh_snapshot = self.snapshot_fn()
-                    self.summary = execute_plan(
-                        plan,
-                        self.context,
-                        log,
-                        open_snapshot=fresh_snapshot,
-                        progress=progress,
-                        item_state=item_state,
-                        cancel=self._execution_cancel,
-                        sudo_authorized=self._sudo_authorized,
-                    )
-            except Exception:
-                if self.state is AppState.RUNNING:
-                    self.machine.dispatch(Event.LOG_FAILED)
-                raise
-            self.machine.dispatch(
-                Event.EXECUTION_CANCELLED if self.summary.cancelled else Event.EXECUTION_FINISHED
-            )
-            return self.summary
-        finally:
-            if self._sudo_authorized:
-                revoke_sudo_timestamp()
-            self._sudo_authorized = False
-            self._execution_done.set()
 
     def undo(self, undo_fn: Callable | None = None):
         if self.state is not AppState.SUMMARY or not self.summary:
