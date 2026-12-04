@@ -5,6 +5,7 @@ Textual katmanı bu sınıfa olay/callback bağlar; core katmanı UI'yi bilmez.
 
 from __future__ import annotations
 
+import os
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -20,6 +21,7 @@ from ..core.rules import DefaultRulesError, LoadResult, load_rules
 from ..core.runlog import RunLog, prune_runs
 from ..core.safety import SafetyContext
 from ..core.scanner import ProgressFn, scan_all
+from ..core.sudo import revoke_sudo_timestamp, verify_sudo_password
 from .state import AppState, Event, StateMachine
 
 
@@ -66,6 +68,8 @@ class Orchestrator:
         self.ages: dict[str, str] = {}
         self.selected: set[str] = set()
         self.summary: RunSummary | None = None
+        self._sudo_authorized = False
+        self.sudo_error = ""
 
     @property
     def state(self) -> AppState:
@@ -75,6 +79,8 @@ class Orchestrator:
         """Kilit alır, kuralları yükler ve taramayı arka planda başlatır."""
         if self.state is not AppState.START or self._closed:
             raise OrchestratorError("uygulama zaten başlatılmış veya kapatılmış")
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            raise OrchestratorError("Süpürge root olarak başlatılamaz; normal kullanıcıyla çalıştır.")
         try:
             self.lock.acquire()
         except LockError:
@@ -176,6 +182,8 @@ class Orchestrator:
     def begin_cleanup(self):
         if self.state is not AppState.READY or self.report is None:
             raise OrchestratorError("temizleme yalnızca HAZIR durumunda başlatılabilir")
+        self._sudo_authorized = False
+        self.sudo_error = ""
         return self.machine.dispatch(
             Event.CLEAN,
             selected_count=self.report.selected_rules,
@@ -189,16 +197,33 @@ class Orchestrator:
             needs_sudo=self.report.needs_sudo and not self.machine.sudo_excluded,
         )
 
-    def sudo_verified(self) -> None:
-        """Aşama 6'nın doğruladığı başarılı yetkilendirmeyi durum makinesine bildirir."""
+    def verify_sudo(self, password: str):
+        """Parolayı core katmanında doğrular; parolayı saklamaz veya günlüğe yazmaz."""
         if self.state is not AppState.PASSWORD:
             raise OrchestratorError("şifre doğrulama beklenmiyor")
+        result = verify_sudo_password(password)
+        if result.authorized:
+            self._sudo_authorized = True
+            self.sudo_error = ""
+            self.machine.dispatch(Event.PASSWORD_CORRECT)
+            return None
+        self._sudo_authorized = False
+        self.sudo_error = result.reason
+        return self.sudo_failed()
+
+    def sudo_verified(self) -> None:
+        """Yalnızca test/uygulama içi geçiş; gerçek doğrulama verify_sudo üzerinden yapılır."""
+        if self.state is not AppState.PASSWORD:
+            raise OrchestratorError("şifre doğrulama beklenmiyor")
+        self._sudo_authorized = True
         self.machine.dispatch(Event.PASSWORD_CORRECT)
 
     def sudo_failed(self):
+        self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_WRONG)
 
     def sudo_cancelled(self):
+        self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_CANCELLED)
 
     def cancel_confirmation(self) -> None:
@@ -216,8 +241,8 @@ class Orchestrator:
             if self._closed or self.state is not AppState.RUNNING or self.report is None or self.context is None:
                 raise OrchestratorError("çalıştırılacak onaylanmış plan yok")
             plan = build_plan(self.report, exclude_sudo=self.machine.sudo_excluded)
-            if any(action.needs_sudo for action in plan.actions):
-                raise OrchestratorError("sudo yürütücüsü Aşama 6'da bağlanacak")
+            if any(action.needs_sudo for action in plan.actions) and not self._sudo_authorized:
+                raise OrchestratorError("sudo yetkisi doğrulanmadı; yetkili işlem başlatılamaz")
             self._execution_cancel.clear()
             self._execution_done.clear()
         try:
@@ -238,6 +263,7 @@ class Orchestrator:
                         progress=progress,
                         item_state=item_state,
                         cancel=self._execution_cancel,
+                        sudo_authorized=self._sudo_authorized,
                     )
             except Exception:
                 if self.state is AppState.RUNNING:
@@ -248,6 +274,9 @@ class Orchestrator:
             )
             return self.summary
         finally:
+            if self._sudo_authorized:
+                revoke_sudo_timestamp()
+            self._sudo_authorized = False
             self._execution_done.set()
 
     def undo(self, undo_fn: Callable | None = None):
