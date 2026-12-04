@@ -202,14 +202,21 @@ class Orchestrator:
         if self.state is not AppState.PASSWORD:
             raise OrchestratorError("şifre doğrulama beklenmiyor")
         result = verify_sudo_password(password)
-        if result.authorized:
-            self._sudo_authorized = True
-            self.sudo_error = ""
-            self.machine.dispatch(Event.PASSWORD_CORRECT)
-            return None
-        self._sudo_authorized = False
-        self.sudo_error = result.reason
-        return self.sudo_failed()
+        with self._lifecycle_lock:
+            # Kapanış parola doğrulamasıyla yarışırsa oluşan sudo timestamp'ini
+            # hemen kapat ve durum makinesini kapanmış oturumda ilerletme.
+            if self._closed or self.state is not AppState.PASSWORD:
+                if result.authorized:
+                    revoke_sudo_timestamp()
+                return None
+            if result.authorized:
+                self._sudo_authorized = True
+                self.sudo_error = ""
+                self.machine.dispatch(Event.PASSWORD_CORRECT)
+                return None
+            self._sudo_authorized = False
+            self.sudo_error = result.reason
+            return self.sudo_failed()
 
     def sudo_failed(self):
         self._sudo_authorized = False
@@ -318,6 +325,10 @@ class Orchestrator:
         if self.state is AppState.RUNNING:
             self._execution_cancel.set()
             self._execution_done.wait()
+        # Doğrulama bittiği halde yürütme henüz başlamadıysa da timestamp kapatılır.
+        if self._sudo_authorized:
+            revoke_sudo_timestamp()
+            self._sudo_authorized = False
         self._release_lock()
         if self._owns_executor:
             self.executor.shutdown(wait=True, cancel_futures=True)
