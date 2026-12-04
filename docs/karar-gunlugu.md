@@ -52,7 +52,7 @@ Kodlama sırasında aşağıdaki kararlar değişmez. Değişmesi gerekirse önc
 | 2 | Tarama ve rapor: `scanner`, `openfiles`, `report` | Tamamlandı |
 | 3 | Güvenli eylemler: `trashmgr`, `actions`, `runlog`, kilit | Tamamlandı |
 | 4 | Durum makinesi ve iş kuyruğu | Tamamlandı (gerçek sudo doğrulaması Aşama 6'da) |
-| 5 | Arayüz | Tamamlandı (236 toplam (236 geçti, 0 atlandı); gerçek Fedora kabul testi açık) |
+| 5 | Arayüz | Tamamlandı (236 toplam (235 geçti, 1 atlandı); gerçek Fedora kabul testi açık) |
 | 6 | Sudo kuralları | Bekliyor |
 | 7 | Büyük dosyalar | Bekliyor |
 | 8 | Artık klasörler | Bekliyor |
@@ -135,7 +135,6 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - İptal çalışan eylemin tamamlanmasına izin verir; `execute_plan` kalan öğeleri atlar.
 - Yetki/sudo doğrulaması ve Textual arayüzü bu aşamanın kapsamı değildir; Aşama 6 ve 5'te bağlanacaktır. Durum makinesi bu aşamaların durumlarını ve geçişlerini tanır.
 
-
 #### Aşama 4 uygulama notları
 
 - `app/state.py` üst düzey durumları, olayları, parola deneme sayısını ve eylem alt durum geçişlerini saf/veri odaklı olarak uygular. Tanımlanmayan geçişler reddedilir.
@@ -147,7 +146,6 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Textual arayüzü Aşama 5 kapsamındadır; bu aşama arayüzden bağımsız orkestrasyon API'sini sağlar.
 - Testler: `tests/test_state.py` ve `tests/test_orchestrator.py`; eylem alt durum callback'leri de `tests/test_actions.py` içinde doğrulanır. Bu aşamadaki test kapsamı, Aşama 5'teki arayüz testleriyle genişletildi.
 
-
 ### Aşama 5 — Textual arayüzü
 
 - Ana komut arayüzü başlatır; supurge ui aynı arayüzü açıkça açar. Salt okunur supurge report komutu korunur.
@@ -158,5 +156,5 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Özet ekranı tamamlanan/atlanan/hatalı öğeleri, açılan ve çöp kutusuna taşınan alanı gösterir. Geri alma yalnızca çöp kutusu hareketleri için sunulur.
 - Arayüz kapanırken tarama iptal edilir; çalışan dosya eylemi kesilmez, tamamlanması beklenir ve çalışma kilidi bırakılır.
 - Sudo isteyen kurallar için gerçek parola doğrulaması henüz yoktur. Aşama 6'ya kadar bu kurallar kullanıcı onayıyla o çalışmadan çıkarılır; sudo komutu çalıştırılmaz.
-- İlk GitHub Actions denemesinde Textual VerticalScroll içe aktarım yeri hatalı bulundu ve düzeltildi. Son CI doğrulaması: Python 3.11 üzerinde **236 toplam (236 geçti, 0 atlandı)**.
+- İlk GitHub Actions denemesinde Textual VerticalScroll içe aktarım yeri hatalı bulundu ve düzeltildi. Son CI doğrulaması: Python 3.11 üzerinde **236 toplam (235 geçti, 1 atlandı)**.
 - Otomatik UI testi uygulamanın oluşturulmasını ve kapanış temizliğini doğrular. Gerçek terminal boyutları, etkileşimli kullanım ve Fedora makinesinde güvenli kabul testi ayrıca yapılmalıdır.
