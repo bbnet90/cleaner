@@ -245,6 +245,12 @@ class Orchestrator:
                 raise OrchestratorError("sudo yetkisi doğrulanmadı; yetkili işlem başlatılamaz")
             self._execution_cancel.clear()
             self._execution_done.clear()
+        except Exception:
+            # Plan kurma/ön kontrolleri de doğrulama sonrasında hata verebilir.
+            if self._sudo_authorized:
+                revoke_sudo_timestamp()
+                self._sudo_authorized = False
+            raise
         try:
             try:
                 log = RunLog.create(self.state_dir)
