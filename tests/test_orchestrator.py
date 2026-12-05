@@ -19,13 +19,21 @@ def fake_loaded():
     return LoadResult(rules=[rule])
 
 
+def fake_sudo_loaded():
+    rule = Rule(
+        id="system", name="Sistem temizliği", category="system", method=Method.COMMAND,
+        paths=(), default=True, needs_sudo=True,
+    )
+    return LoadResult(rules=[rule])
+
+
 def fake_report(rules, results, selected, ages, snapshot):
     rule = rules[0]
     is_selected = rule.id in selected
     rr = RuleReport(
         rule=rule, selected=is_selected, age_choice=None, items=[],
         skipped_open=[], total_bytes=0, size_known=True, warnings=[], notes=[],
-        command_preview=(), running_apps=[],
+        command_preview=("dnf", "clean", "all") if rule.method is Method.COMMAND else (), running_apps=[],
     )
     return Report(
         rules=[rr],
@@ -145,7 +153,7 @@ def test_taze_snapshot_eylem_oncesi_alinir(monkeypatch, tmp_path):
 def test_sudo_uc_yanlis_sonrasi_onayda_sudo_istegi_kalkar(monkeypatch, tmp_path):
     import supurge.app.orchestrator as module
 
-    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
 
     def sudo_report(rules, results, selected, ages, snapshot):
         report = fake_report(rules, results, selected, ages, snapshot)
@@ -207,7 +215,7 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
     import supurge.app.orchestrator as module
     
 
-    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
     monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
@@ -260,7 +268,7 @@ def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapa
     import supurge.app.orchestrator as module
     
 
-    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
     monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
@@ -292,7 +300,7 @@ def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path)
     import supurge.app.orchestrator as module
     
 
-    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
     monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
