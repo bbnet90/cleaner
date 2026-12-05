@@ -54,3 +54,39 @@ def test_sudo_k_cagrilir(monkeypatch):
     privilege.drop_privileges()
     assert calls[0][0] == ["sudo", "-k"]
     assert calls[0][1]["shell"] is False
+
+
+def test_parola_ortam_degiskenine_eklenmez_ve_hicbir_yere_yazilmaz(monkeypatch, caplog, capsys):
+    secret = b"do-not-leak"
+    password = bytearray(secret)
+    observed = {}
+
+    def fake_run(argv, **kwargs):
+        observed["argv"] = argv
+        observed["kwargs"] = kwargs
+        return subprocess.CompletedProcess(argv, 1)
+
+    monkeypatch.setattr(privilege.subprocess, "run", fake_run)
+    assert privilege.verify_password(password) is False
+    assert password == bytearray(len(password))
+    assert "env" not in observed["kwargs"]
+    assert secret not in repr(observed["argv"]).encode()
+    assert secret not in caplog.text.encode()
+    captured = capsys.readouterr()
+    assert secret.decode() not in captured.out
+    assert secret.decode() not in captured.err
+    assert "do-not-leak" not in repr(observed["kwargs"].get("env", {}))
+
+
+def test_dogrulama_hatasi_parolayi_hata_mesajina_tasimaz(monkeypatch):
+    secret = b"never-show-this"
+    password = bytearray(secret)
+
+    def fail(*args, **kwargs):
+        raise OSError(secret.decode())
+
+    monkeypatch.setattr(privilege.subprocess, "run", fail)
+    result = privilege.verify_password(password)
+    assert result is False
+    assert password == bytearray(len(password))
+    assert "never-show-this" not in repr(result)
