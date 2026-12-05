@@ -208,9 +208,9 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
     
 
     monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
-    monkeypatch.setattr(module, "verify_sudo_password", lambda password: True)
+    monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
-    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+    monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
 
     def sudo_report(rules, results, selected, ages, snapshot):
         report = fake_report(rules, results, selected, ages, snapshot)
@@ -258,12 +258,12 @@ def test_uygulama_root_olarak_baslatilamaz(monkeypatch, tmp_path):
 
 def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapatilir(monkeypatch, tmp_path):
     import supurge.app.orchestrator as module
-    from supurge.core.sudo import SudoVerification
+    
 
     monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
-    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
-    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+    monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
 
     def sudo_report(rules, results, selected, ages, snapshot):
         report = fake_report(rules, results, selected, ages, snapshot)
@@ -290,12 +290,12 @@ def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapa
 
 def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path):
     import supurge.app.orchestrator as module
-    from supurge.core.sudo import SudoVerification
+    
 
     monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
-    monkeypatch.setattr(module, "verify_sudo_password", lambda password: SudoVerification(True))
+    monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
-    monkeypatch.setattr(module, "revoke_sudo_timestamp", lambda: revoked.append(True))
+    monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
     monkeypatch.setattr(
         module, "build_plan",
         lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid plan")),
@@ -316,7 +316,7 @@ def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path)
         app.finish_scan()
         app.begin_cleanup()
         app.confirm_cleanup()
-        app.verify_sudo("test-password")
+        app.verify_sudo(bytearray(b"test-password"))
         with pytest.raises(ValueError, match="invalid plan"):
             app.execute()
         assert revoked == [True]
