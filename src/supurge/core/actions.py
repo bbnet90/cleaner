@@ -59,7 +59,7 @@ def run_command(
         return CommandOutcome(126, "komuta izin yok")
     if needs_sudo and not sudo_authorized:
         return CommandOutcome(126, "sudo yetkisi doğrulanmadı")
-    full = (("sudo", "-n") if needs_sudo else ()) + argv
+    full = (["sudo", "-n"] if needs_sudo else []) + list(argv)
     try:
         p = subprocess.run(full, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=timeout, check=False, shell=False)
