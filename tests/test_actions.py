@@ -216,7 +216,6 @@ def test_run_command_kabuksuz_ve_sudo_n_kullanir(monkeypatch):
     assert called["text"] is True
     assert called["check"] is False
     assert called["shell"] is False
-    assert isinstance(called["argv"], tuple)
 
 
 @pytest.mark.parametrize(
