@@ -215,6 +215,8 @@ def test_run_command_kabuksuz_ve_sudo_n_kullanir(monkeypatch):
     assert called["capture_output"] is True
     assert called["text"] is True
     assert called["check"] is False
+    assert called["shell"] is False
+    assert isinstance(called["argv"], tuple)
 
 
 @pytest.mark.parametrize(
@@ -649,3 +651,19 @@ def test_sudo_eylemi_yetki_olmadan_plan_yurutulamaz(tmp_path):
     with make_log(tmp_path) as log:
         with pytest.raises(PlanError, match="sudo yetkisi"):
             execute_plan(Plan((action,)), SafetyContext.build(str(tmp_path)), log)
+
+
+
+def test_sudo_izin_listesi_yalnizca_uc_programdir():
+    from supurge.core.models import ALLOWED_COMMANDS
+
+    assert ALLOWED_COMMANDS == frozenset({"dnf", "flatpak", "journalctl"})
+
+
+@pytest.mark.parametrize("program", ["bash", "sh", "python", "sudo", "rm", "curl"])
+def test_izin_listesi_disindaki_programlar_reddedilir(monkeypatch, program):
+    called = []
+    monkeypatch.setattr(actions.subprocess, "run", lambda *a, **k: called.append((a, k)))
+    result = run_command((program, "--version"), needs_sudo=False)
+    assert result.returncode == 126
+    assert called == []
