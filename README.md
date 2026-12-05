@@ -6,7 +6,7 @@ Araç kendi kafasına göre karar vermez. Neyin taranacağı, neyin riskli sayı
 
 ## Durum
 
-Geliştirme aşamasında. Aşama 1–5 tamamlandı; test sonucu: **236 toplam (235 geçti, 1 atlandı)** (GitHub Actions / Python 3.11). Textual arayüzü tarama, kural/yaş seçimi, ayrıntılı rapor, açık temizlik onayı, işlem ilerlemesi, özet ve çöp kutusundan geri alma akışlarını sunar. Gerçek sudo parola doğrulaması Aşama 6'da bağlanacak; bu sürümde sudo isteyen kurallar arayüzden çalıştırılmaz. **Gerçek Fedora kabul testi açık:** gerçek Fedora makinesinde temizlik/taşıma davranışı ve terminalde elle kullanım henüz doğrulanmadı. Aşama planı için `docs/karar-gunlugu.md` dosyasına bak.
+Geliştirme aşamasında. Aşama 1–5 tamamlandı. Aşama 6 (sudo güvenliği) `phase-6-sudo` dalında kodlandı; gerçek Fedora doğrulaması açık. Bu aşamada maskeli parola girişi, stdin üzerinden `sudo -v` doğrulaması, üç deneme sınırı, yalnızca izinli komutların `sudo -n` ile yürütülmesi ve çalışma sonunda `sudo -k` ile timestamp kapatma eklendi. **Gerçek Fedora kabul testi açık:** gerçek Fedora makinesinde temizlik/taşıma davranışı ve terminalde elle kullanım henüz doğrulanmadı. Temiz klon CI sonucu PR açıklamasında raporlanır. Aşama kararları için `docs/karar-gunlugu.md` dosyasına bak.
 
 ## Kullanım
 
