@@ -5,7 +5,7 @@ import pytest
 from supurge.app.orchestrator import Orchestrator, OrchestratorError
 from supurge.app.state import AppState, Event
 from supurge.core.lock import RunLock
-from supurge.core.models import Method, Rule
+from supurge.core.models import Method, Rule, RunSummary
 from supurge.core.openfiles import OpenFilesSnapshot
 from supurge.core.report import Report, RuleReport
 from supurge.core.rules import DefaultRulesError, LoadResult
@@ -219,6 +219,7 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
     monkeypatch.setattr(module, "verify_password", lambda password: True)
     revoked = []
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
+    monkeypatch.setattr(module, "execute_plan", lambda *args, **kwargs: RunSummary())
 
     def sudo_report(rules, results, selected, ages, snapshot):
         report = fake_report(rules, results, selected, ages, snapshot)
