@@ -210,7 +210,7 @@ def test_run_command_kabuksuz_ve_sudo_n_kullanir(monkeypatch):
     result = run_command(("dnf", "clean", "all"), needs_sudo=True, sudo_authorized=True)
 
     assert result == CommandOutcome(0, "çıktı")
-    assert called["argv"] == ("sudo", "-n", "dnf", "clean", "all")
+    assert called["argv"] == ["sudo", "-n", "dnf", "clean", "all"]
     assert called["stdin"] is actions.subprocess.DEVNULL
     assert called["capture_output"] is True
     assert called["text"] is True
