@@ -170,7 +170,7 @@ Her eylem şu sırayı izler: `BEKLİYOR → YENİDEN_DOĞRULANIYOR → ÇALIŞI
 - Maskeli Textual parola ekranı en fazla üç deneme sunar. İptal veya üç başarısız deneme, sudo kurallarını o çalışma için dışarı alır; kalan işlemler için ayrı bir onay gerekir.
 - Her yeni temizlik oturumunda önceki sudo dışlama ve deneme durumu sıfırlanır. Uygulama root olarak başlatılmayı reddeder.
 - Yürütme tamamlandığında veya hata ile sonlandığında `sudo -k` ile kimlik doğrulama timestamp'i kapatılmaya çalışılır. Parola hiçbir günlük alanına yazılmaz.
-- Otomatik testler sahte subprocess ve sahte doğrulama kullanır; gerçek sudo veya sistem temizliği çalıştırmaz. PR CI sonucu: Python 3.11 üzerinde **248 toplam (245 geçti, 0 atlandı; 3 başarısız — düzeltme sonrası temiz klon doğrulaması bekliyor)**. Gerçek Fedora kabul testi ayrıca açık kalır.
+- Otomatik testler sahte subprocess ve sahte doğrulama kullanır; gerçek sudo veya sistem temizliği çalıştırmaz. Root ortamında da normal kullanıcı akışını sınamak için test fixture'ı etkin UID'yi 1000 olarak taklit eder; root reddi testi UID 0'ı açıkça taklit eder. Temiz checkout CI sonucu: Python 3.11 üzerinde **259 toplam (259 geçti, 0 atlandı)**. Gerçek Fedora kabul testi ayrıca açık kalır.
 
 
 ### Aşama 6 güvenlik notu
