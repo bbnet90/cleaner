@@ -276,13 +276,13 @@ class Orchestrator:
                 return self.summary
             finally:
                 if self._sudo_authorized:
-                    revoke_sudo_timestamp()
+                    drop_privileges()
                 self._sudo_authorized = False
                 self._execution_done.set()
         except Exception:
             # Plan kurma/ön kontrolleri de doğrulama sonrasında hata verebilir.
             if self._sudo_authorized:
-                revoke_sudo_timestamp()
+                drop_privileges()
                 self._sudo_authorized = False
             raise
 
@@ -334,7 +334,7 @@ class Orchestrator:
             self._execution_done.wait()
         # Doğrulama bittiği halde yürütme henüz başlamadıysa da timestamp kapatılır.
         if self._sudo_authorized:
-            revoke_sudo_timestamp()
+            drop_privileges()
             self._sudo_authorized = False
         self._release_lock()
         if self._owns_executor:
