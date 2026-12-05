@@ -62,7 +62,7 @@ def run_command(
     full = (("sudo", "-n") if needs_sudo else ()) + argv
     try:
         p = subprocess.run(full, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=timeout, check=False)
+                           timeout=timeout, check=False, shell=False)
     except FileNotFoundError:
         return CommandOutcome(127, "komut bulunamadı")
     except subprocess.TimeoutExpired:
