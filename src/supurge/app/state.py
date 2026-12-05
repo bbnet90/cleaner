@@ -107,6 +107,9 @@ class StateMachine:
             if selected_count is None or selected_count <= 0:
                 warning = "Temizlemek için en az bir kural seçmelisin."
             else:
+                # Sudo dışlaması ve deneme sayısı yalnızca önceki çalışmaya aittir.
+                self.sudo_excluded = False
+                self.password_attempts = 0
                 after = AppState.CONFIRMATION
         elif before is AppState.READY and event is Event.RESCAN:
             after = AppState.SCANNING
