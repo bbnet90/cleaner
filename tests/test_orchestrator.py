@@ -331,3 +331,36 @@ def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path)
         assert not app._sudo_authorized
     finally:
         app.close()
+
+
+def test_sudo_iptalinde_plan_disi_kalir(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
+
+    def sudo_report(rules, results, selected, ages, snapshot):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.needs_sudo = True
+        return report
+
+    app = Orchestrator(
+        tmp_path, scan_fn=lambda *args: [],
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1),
+        report_fn=sudo_report,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.begin_cleanup()
+        app.confirm_cleanup()
+        assert app.state is AppState.PASSWORD
+        transition = app.sudo_cancelled()
+        assert transition.exclude_sudo
+        assert app.machine.sudo_excluded
+        app.confirm_cleanup()
+        assert app.state is AppState.RUNNING
+        summary = app.execute()
+        assert summary.done == 0
+        assert app.state is AppState.SUMMARY
+    finally:
+        app.close()
