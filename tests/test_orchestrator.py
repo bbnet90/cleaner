@@ -216,7 +216,12 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
     
 
     monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
-    monkeypatch.setattr(module, "verify_password", lambda password: True)
+    def fake_verify(password):
+        for index in range(len(password)):
+            password[index] = 0
+        return True
+
+    monkeypatch.setattr(module, "verify_password", fake_verify)
     revoked = []
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
     monkeypatch.setattr(module, "execute_plan", lambda *args, **kwargs: RunSummary())
@@ -237,7 +242,9 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
         app.begin_cleanup()
         app.confirm_cleanup()
         assert app.state is AppState.PASSWORD
-        assert app.verify_sudo(bytearray(b"not-stored")) is None
+        password = bytearray(b"not-stored")
+        assert app.verify_sudo(password) is None
+        assert password == bytearray(len(password))
         assert app.state is AppState.RUNNING
         assert app._sudo_authorized
         summary = app.execute()
@@ -245,6 +252,8 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
         assert summary.error_count == 0
         assert revoked == [True]
         assert not app._sudo_authorized
+        log_text = "".join(path.read_text(encoding="utf-8") for path in (tmp_path / ".local/state/supurge/runs").glob("*.jsonl"))
+        assert "not-stored" not in log_text
     finally:
         app._release_lock()
         app.executor.shutdown(wait=True)
