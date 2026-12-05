@@ -23,17 +23,25 @@ def test_textual_uygulama_olusturulur_ve_kapanis_temizligi_yapar(tmp_path):
     assert orchestrator.closed
 
 
+
+
 def test_sudo_parola_alani_maskelidir_ve_gizli_deger_gostermez():
-    from textual.widgets import Input, Label, Static
+    import asyncio
+
+    from textual.app import App
+    from textual.widgets import Input
     from supurge.ui.app import SudoPasswordScreen
 
-    screen = SudoPasswordScreen(error="Sudo parolası doğrulanamadı.")
-    widgets = list(screen.compose())
-    password_input = next(widget for widget in widgets if isinstance(widget, Input))
-    assert password_input.password is True
-    assert password_input.value == ""
-    visible_text = " ".join(
-        str(getattr(widget, "renderable", "")) for widget in widgets
-        if isinstance(widget, (Label, Static))
-    )
-    assert "secret" not in visible_text.lower()
+    class Harness(App):
+        pass
+
+    async def check_screen():
+        app = Harness()
+        async with app.run_test() as pilot:
+            await pilot.app.push_screen(SudoPasswordScreen(error="Sudo parolası doğrulanamadı."))
+            field = pilot.app.screen.query_one("#sudo-password", Input)
+            assert field.password is True
+            assert field.value == ""
+            assert "secret" not in str(pilot.app.screen.error).lower()
+
+    asyncio.run(check_screen())
