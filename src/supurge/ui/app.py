@@ -46,7 +46,7 @@ class ConfirmScreen(ModalScreen[bool]):
         self.dismiss(event.button.id == "confirm")
 
 
-class SudoPasswordScreen(ModalScreen[str | None]):
+class SudoPasswordScreen(ModalScreen[bytearray | None]):
     """Sudo parolasını maskeli alır; hiçbir yerde saklamaz."""
 
     DEFAULT_CSS = """
