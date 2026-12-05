@@ -197,7 +197,7 @@ class Orchestrator:
             needs_sudo=self.report.needs_sudo and not self.machine.sudo_excluded,
         )
 
-    def verify_sudo(self, password: str):
+    def verify_sudo(self, password: bytearray):
         """Parolayı core katmanında doğrular; parolayı saklamaz veya günlüğe yazmaz."""
         if self.state is not AppState.PASSWORD:
             raise OrchestratorError("şifre doğrulama beklenmiyor")
@@ -209,13 +209,13 @@ class Orchestrator:
                 if result:
                     drop_privileges()
                 return None
-            if result.authorized:
+            if result:
                 self._sudo_authorized = True
                 self.sudo_error = ""
                 self.machine.dispatch(Event.PASSWORD_CORRECT)
                 return None
             self._sudo_authorized = False
-            self.sudo_error = result.reason
+            self.sudo_error = "Sudo parolası doğrulanamadı."
             return self.sudo_failed()
 
     def sudo_failed(self):
