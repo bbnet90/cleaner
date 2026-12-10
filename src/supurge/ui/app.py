@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -150,6 +151,9 @@ class SupurgeApp(App[None]):
         super().__init__()
         self.orchestrator = orchestrator or Orchestrator()
         self._closing = False
+        self._rendering = False
+        self._last_scan_progress: float | None = None
+        self._last_execution_progress: float | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -185,6 +189,10 @@ class SupurgeApp(App[None]):
         self.query_one("#status", Static).update(message)
 
     def _scan_progress(self, rule_id: str, count: int, size: int) -> None:
+        now = time.monotonic()
+        if self._last_scan_progress is not None and now - self._last_scan_progress < 1.0:
+            return
+        self._last_scan_progress = now
         try:
             self.call_from_thread(
                 self._set_status,
@@ -194,6 +202,8 @@ class SupurgeApp(App[None]):
             pass
 
     def _start_scan(self, *, initial: bool = False) -> None:
+        if self.orchestrator.state is AppState.SCANNING:
+            return
         self.query_one("#clean", Button).disabled = True
         self.query_one("#rescan", Button).disabled = True
         self.query_one("#cancel-scan", Button).disabled = False
@@ -227,45 +237,49 @@ class SupurgeApp(App[None]):
 
     async def _refresh_rules(self) -> None:
         container = self.query_one("#rules", VerticalScroll)
-        await container.remove_children()
-        report = self.orchestrator.report
-        if report is None:
-            return
-        previous_category = None
-        for rr in report.rules:
-            rule = rr.rule
-            if rule.category != previous_category:
-                previous_category = rule.category
-                await container.mount(Label(rule.category))
-            risk = " · RİSKLİ" if rule.risk is Risk.RISKY else ""
-            check = Checkbox(
-                f"{rule.name}{risk}",
-                value=rr.selected,
-                disabled=rule.method is Method.REPORT_ONLY,
-                id=f"check-{rule.id}",
-                classes="rule-check",
-            )
-            detail = (
-                f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
-                f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
-            )
-            if rr.skipped_open:
-                detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
-            if rule.reason:
-                detail += f"\n{rule.reason}"
-            if rr.warnings:
-                detail += f"\nUyarı: {rr.warnings[0]}"
-            row_widgets = [check, Static(detail, classes="rule-detail")]
-            if rule.age:
-                options = [
-                    (AGE_LABELS.get(age, age), age)
-                    for age in ("1w", "1m", "3m")
-                ]
-                row_widgets.append(
-                    Select(options, value=rr.age_choice or rule.default_age, allow_blank=False,
-                           id=f"age-{rule.id}", classes="age-select")
+        self._rendering = True
+        try:
+            await container.remove_children()
+            report = self.orchestrator.report
+            if report is None:
+                return
+            previous_category = None
+            for rr in report.rules:
+                rule = rr.rule
+                if rule.category != previous_category:
+                    previous_category = rule.category
+                    await container.mount(Label(rule.category))
+                risk = " · RİSKLİ" if rule.risk is Risk.RISKY else ""
+                check = Checkbox(
+                    f"{rule.name}{risk}",
+                    value=rr.selected,
+                    disabled=rule.method is Method.REPORT_ONLY,
+                    id=f"check-{rule.id}",
+                    classes="rule-check",
                 )
-            await container.mount(Horizontal(*row_widgets, classes="rule-row"))
+                detail = (
+                    f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
+                    f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
+                )
+                if rr.skipped_open:
+                    detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
+                if rule.reason:
+                    detail += f"\n{rule.reason}"
+                if rr.warnings:
+                    detail += f"\nUyarı: {rr.warnings[0]}"
+                row_widgets = [check, Static(detail, classes="rule-detail")]
+                if rule.age:
+                    options = [
+                        (AGE_LABELS.get(age, age), age)
+                        for age in ("1w", "1m", "3m")
+                    ]
+                    row_widgets.append(
+                        Select(options, value=rr.age_choice or rule.default_age, allow_blank=False,
+                               id=f"age-{rule.id}", classes="age-select")
+                    )
+                await container.mount(Horizontal(*row_widgets, classes="rule-row"))
+        finally:
+            self._rendering = False
 
     def _update_totals(self) -> None:
         report = self.orchestrator.report
@@ -292,10 +306,24 @@ class SupurgeApp(App[None]):
             self._set_status(f"Seçim güncellenemedi: {exc}")
 
     def on_select_changed(self, event: Select.Changed) -> None:
+        if self._rendering:
+            return
         if self.orchestrator.state is not AppState.READY or event.value is Select.BLANK:
             return
         rule_id = event.select.id.removeprefix("age-")
         try:
+            current_age = self.orchestrator.ages.get(rule_id)
+            if current_age is None and self.orchestrator.report is not None:
+                current_age = next(
+                    (
+                        rr.age_choice or rr.rule.default_age
+                        for rr in self.orchestrator.report.rules
+                        if rr.rule.id == rule_id
+                    ),
+                    None,
+                )
+            if str(event.value) == current_age:
+                return
             self.orchestrator.set_age(rule_id, str(event.value))
             # Yaş eşiği tarama sonucunu etkiler; eski sonuçları yeniden etiketlemek yerine
             # taramayı yeni eşikle baştan yap.
@@ -403,6 +431,10 @@ class SupurgeApp(App[None]):
         self.run_worker(self._execute_worker(), name="execute", exclusive=True)
 
     def _execution_progress(self, rule_id: str, count: int, total: int) -> None:
+        now = time.monotonic()
+        if self._last_execution_progress is not None and now - self._last_execution_progress < 1.0:
+            return
+        self._last_execution_progress = now
         try:
             self.call_from_thread(
                 self._set_status,
