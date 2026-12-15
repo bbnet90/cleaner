@@ -8,7 +8,7 @@ from supurge.core import scanner
 from supurge.core.models import Method, Rule
 from supurge.core.safety import SafetyContext
 from supurge.core.scanner import (
-    render_command, resolve_roots, rule_available, scan_all, scan_rule,
+    render_command, resolve_roots, rule_available, scan_all, scan_bigfiles, scan_rule,
 )
 
 NOW = 1_800_000_000.0
@@ -176,6 +176,7 @@ def test_iptal(home):
 
 def test_ilerleme_geri_cagrisi(home, monkeypatch):
     monkeypatch.setattr(scanner, "_PROGRESS_EVERY", 2)
+    monkeypatch.setattr(scanner, "_PROGRESS_MIN_INTERVAL", 0)
     root = home / "c"
     for n in range(5):
         write(root / f"f{n}")
@@ -291,3 +292,74 @@ def test_scan_all_yas_secimini_uygular(home):
     r = rule(id="a", paths=(str(root),), age=True, default_age="1m")
     assert scan_all([r], ctx_for(home), now=NOW)[0].items == []
     assert len(scan_all([r], ctx_for(home), ages={"a": "1w"}, now=NOW)[0].items) == 1
+
+
+# ---- büyük dosya taraması ----
+
+def test_bigfile_bulunur(home):
+    root = home / "b"
+    root.mkdir()
+    write(root / "buyuk.bin", size=2 * 1024 * 1024)  # 2 MB
+    write(root / "kucuk.bin", size=100)               # 100 bytes
+    items = scan_bigfiles(str(home), threshold_mb=1, ctx=ctx_for(home), now=NOW)
+    paths = {i.path for i in items}
+    assert str(root / "buyuk.bin") in paths
+    assert str(root / "kucuk.bin") not in paths
+
+
+def test_bigfile_esik_asaginda_atlanir(home):
+    root = home / "b"
+    root.mkdir()
+    write(root / "kucuk.bin", size=100)
+    items = scan_bigfiles(str(home), threshold_mb=1, ctx=ctx_for(home), now=NOW)
+    assert items == []
+
+
+def test_bigfile_yas_filtresi(home):
+    root = home / "b"
+    root.mkdir()
+    write(root / "eski.bin", size=2 * 1024 * 1024, age_days=100)
+    write(root / "yeni.bin", size=2 * 1024 * 1024, age_days=1)
+    # 3m = 90 gün: yeni atlanir, eski kalir
+    items = scan_bigfiles(str(home), threshold_mb=1, age="3m", ctx=ctx_for(home), now=NOW)
+    assert len(items) == 1
+    assert items[0].path == str(root / "eski.bin")
+
+
+def test_bigfile_korumali_klasor_atlanir(home):
+    root = home / "b"
+    root.mkdir()
+    write(root / "buyuk.bin", size=2 * 1024 * 1024)
+    # .ssh korumali klasoru
+    ssh = home / ".ssh"
+    ssh.mkdir()
+    write(ssh / "buyuk_key.bin", size=2 * 1024 * 1024)
+    items = scan_bigfiles(str(home), threshold_mb=1, ctx=ctx_for(home), now=NOW)
+    paths = {i.path for i in items}
+    assert str(root / "buyuk.bin") in paths
+    assert str(ssh / "buyuk_key.bin") not in paths
+
+
+def test_bigfile_sembol_baglanti_takip_etmez(home):
+    root = home / "b"
+    root.mkdir()
+    write(root / "buyuk.bin", size=2 * 1024 * 1024)
+    link = home / "link.bin"
+    os.symlink(str(root / "buyuk.bin"), str(link))
+    items = scan_bigfiles(str(home), threshold_mb=1, ctx=ctx_for(home), now=NOW)
+    paths = {i.path for i in items}
+    assert str(root / "buyuk.bin") in paths
+    assert str(link) not in paths
+
+
+def test_bigfile_progress_geri_cagrisi(home, monkeypatch):
+    monkeypatch.setattr(scanner, "_PROGRESS_EVERY", 1)
+    root = home / "b"
+    root.mkdir()
+    write(root / "a.bin", size=2 * 1024 * 1024)
+    write(root / "b.bin", size=2 * 1024 * 1024)
+    calls = []
+    scan_bigfiles(str(home), threshold_mb=1, ctx=ctx_for(home), now=NOW,
+                  progress=lambda rid, n, b: calls.append((rid, n)))
+    assert calls[0][0] == "bigfiles"
+    assert calls[0][1] >= 1

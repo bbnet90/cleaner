@@ -136,10 +136,14 @@ class SupurgeApp(App[None]):
     #scan-progress { height: 1; margin: 0 1; }
     #totals { height: auto; padding: 1; border: round $primary; margin: 1; }
     #rules { height: 1fr; border: round $surface; margin: 0 1; }
+    #bigfiles { height: auto; border: round $surface; margin: 0 1; }
     .rule-row { height: auto; min-height: 3; padding: 0 1; border-bottom: solid $surface; }
     .rule-check { width: 34%; }
     .rule-detail { width: 1fr; }
     .age-select { width: 22; }
+    .bigfile-row { height: auto; min-height: 1; padding: 0 1; border-bottom: solid $surface; }
+    .bigfile-check { width: 34%; }
+    .bigfile-detail { width: 1fr; }
     #actions { height: auto; padding: 1; align-horizontal: center; }
     #summary-panel { height: 1fr; padding: 1 2; }
     #summary-text { height: 1fr; }
@@ -150,6 +154,11 @@ class SupurgeApp(App[None]):
         super().__init__()
         self.orchestrator = orchestrator or Orchestrator()
         self._closing = False
+        self._rule_rows: dict[str, object] = {}
+        self._age_selects: dict[str, object] = {}
+        self._bigfile_rows: dict[str, object] = {}
+        self._pending_rescan = False
+        self._rescan_timer: object | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -161,6 +170,7 @@ class SupurgeApp(App[None]):
         yield ProgressBar(total=None, show_eta=False, id="scan-progress")
         yield Static("Rapor hazırlanıyor…", id="totals")
         yield VerticalScroll(id="rules")
+        yield VerticalScroll(id="bigfiles")
         with Vertical(id="summary-panel"):
             yield Static("", id="summary-text")
         with Horizontal(id="actions"):
@@ -178,6 +188,8 @@ class SupurgeApp(App[None]):
         self.query_one("#summary-panel").display = False
         self.query_one("#cancel-execution").display = False
         self.query_one("#cancel-scan").display = True
+        self.query_one("#rules", VerticalScroll).display = False
+        self.query_one("#bigfiles", VerticalScroll).display = False
         self._set_status("Kurallar yükleniyor ve tarama başlıyor…")
         self._start_scan(initial=True)
 
@@ -199,6 +211,7 @@ class SupurgeApp(App[None]):
         self.query_one("#cancel-scan", Button).disabled = False
         self.query_one("#scan-progress", ProgressBar).display = True
         self.query_one("#rules", VerticalScroll).display = False
+        self.query_one("#bigfiles", VerticalScroll).display = False
         self.query_one("#summary-panel").display = False
         self.run_worker(self._scan_worker(initial=initial), name="scan", exclusive=True)
 
@@ -215,19 +228,11 @@ class SupurgeApp(App[None]):
             self.query_one("#cancel-scan", Button).disabled = True
             self.query_one("#exit", Button).disabled = False
 
-    async def _show_ready(self, report) -> None:
-        self._set_status("Tarama tamamlandı. Seçimleri gözden geçir.")
-        self.query_one("#cancel-scan", Button).disabled = True
-        self.query_one("#scan-progress", ProgressBar).display = False
-        self.query_one("#clean", Button).disabled = report.selected_rules == 0
-        self.query_one("#rescan", Button).disabled = False
-        self.query_one("#rules", VerticalScroll).display = True
-        await self._refresh_rules()
-        self._update_totals()
-
-    async def _refresh_rules(self) -> None:
+    async def _build_rule_list(self) -> None:
         container = self.query_one("#rules", VerticalScroll)
         await container.remove_children()
+        self._rule_rows.clear()
+        self._age_selects.clear()
         report = self.orchestrator.report
         if report is None:
             return
@@ -237,35 +242,112 @@ class SupurgeApp(App[None]):
             if rule.category != previous_category:
                 previous_category = rule.category
                 await container.mount(Label(rule.category))
-            risk = " · RİSKLİ" if rule.risk is Risk.RISKY else ""
-            check = Checkbox(
-                f"{rule.name}{risk}",
-                value=rr.selected,
-                disabled=rule.method is Method.REPORT_ONLY,
-                id=f"check-{rule.id}",
-                classes="rule-check",
-            )
-            detail = (
-                f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
-                f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
-            )
-            if rr.skipped_open:
-                detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
-            if rule.reason:
-                detail += f"\n{rule.reason}"
-            if rr.warnings:
-                detail += f"\nUyarı: {rr.warnings[0]}"
-            row_widgets = [check, Static(detail, classes="rule-detail")]
+            row = self._make_rule_row(rule, rr)
+            self._rule_rows[rule.id] = row
             if rule.age:
-                options = [
-                    (AGE_LABELS.get(age, age), age)
-                    for age in ("1w", "1m", "3m")
-                ]
-                row_widgets.append(
-                    Select(options, value=rr.age_choice or rule.default_age, allow_blank=False,
-                           id=f"age-{rule.id}", classes="age-select")
-                )
-            await container.mount(Horizontal(*row_widgets, classes="rule-row"))
+                age_select = row.query_one(f"#age-{rule.id}", Select)
+                self._age_selects[rule.id] = age_select
+            await container.mount(row)
+
+    async def _build_bigfile_list(self) -> None:
+        container = self.query_one("#bigfiles", VerticalScroll)
+        await container.remove_children()
+        self._bigfile_rows.clear()
+        report = self.orchestrator.report
+        if report is None or not report.bigfiles:
+            await container.mount(Label("Büyük dosya bulunamadı."))
+            return
+        await container.mount(Label("Büyük Dosyalar (çöp kutusuna taşınacak):"))
+        for item in report.bigfiles:
+            checked = item.path in report.bigfile_selected
+            check = Checkbox(
+                f"{format_size(item.size)}  {item.path}",
+                value=checked,
+                id=f"bigfile-{item.path}",
+                classes="bigfile-check",
+            )
+            detail = Static(f"Değiştirildi: {item.mtime:.0f}", classes="bigfile-detail")
+            row = Horizontal(check, detail, classes="bigfile-row")
+            self._bigfile_rows[item.path] = row
+            await container.mount(row)
+
+    def _make_rule_row(self, rule, rr) -> object:
+        risk = " · RİSKLİ" if rule.risk is Risk.RISKY else ""
+        check = Checkbox(
+            f"{rule.name}{risk}",
+            value=rr.selected,
+            disabled=rule.method is Method.REPORT_ONLY,
+            id=f"check-{rule.id}",
+            classes="rule-check",
+        )
+        detail = (
+            f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
+            f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
+        )
+        if rr.skipped_open:
+            detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
+        if rule.reason:
+            detail += f"\n{rule.reason}"
+        if rr.warnings:
+            detail += f"\nUyarı: {rr.warnings[0]}"
+        row_widgets = [check, Static(detail, classes="rule-detail")]
+        if rule.age:
+            options = [
+                (AGE_LABELS.get(age, age), age)
+                for age in ("1w", "1m", "3m")
+            ]
+            row_widgets.append(
+                Select(options, value=rr.age_choice or rule.default_age, allow_blank=False,
+                       id=f"age-{rule.id}", classes="age-select")
+            )
+        return Horizontal(*row_widgets, classes="rule-row")
+
+    def _update_rule_widget(self, rule_id: str) -> None:
+        report = self.orchestrator.report
+        if report is None:
+            return
+        rr = next((r for r in report.rules if r.rule.id == rule_id), None)
+        if rr is None:
+            return
+        rule = rr.rule
+        row = self._rule_rows.get(rule_id)
+        if row is None:
+            return
+        # Update checkbox
+        check = row.query_one(f"#check-{rule_id}", Checkbox)
+        risk = " · RİSKLİ" if rule.risk is Risk.RISKY else ""
+        check.label = f"{rule.name}{risk}"
+        check.value = rr.selected
+        check.disabled = rule.method is Method.REPORT_ONLY
+        # Update detail
+        detail = (
+            f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
+            f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
+        )
+        if rr.skipped_open:
+            detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
+        if rule.reason:
+            detail += f"\n{rule.reason}"
+        if rr.warnings:
+            detail += f"\nUyarı: {rr.warnings[0]}"
+        detail_widget = row.query_one(".rule-detail", Static)
+        detail_widget.update(detail)
+        # Update age select if present
+        if rule.age and rule_id in self._age_selects:
+            age_select = self._age_selects[rule_id]
+            age_select.value = rr.age_choice or rule.default_age
+
+    async def _show_ready(self, report) -> None:
+        self._set_status("Tarama tamamlandı. Seçimleri gözden geçir.")
+        self.query_one("#cancel-scan", Button).disabled = True
+        self.query_one("#scan-progress", ProgressBar).display = False
+        self.query_one("#clean", Button).disabled = report.selected_rules == 0 and not report.bigfile_selected
+        self.query_one("#rescan", Button).disabled = False
+        self.query_one("#rules", VerticalScroll).display = True
+        self.query_one("#bigfiles", VerticalScroll).display = True
+        await self._build_rule_list()
+        await self._build_bigfile_list()
+        self._update_totals()
 
     def _update_totals(self) -> None:
         report = self.orchestrator.report
@@ -274,17 +356,29 @@ class SupurgeApp(App[None]):
         size = format_size(report.selected_bytes)
         if report.unknown_size_rules:
             size += f" + {report.unknown_size_rules} kuralın boyutu bilinmiyor"
+        bf_count = len(report.bigfile_selected)
+        total_rules = report.selected_rules + (1 if bf_count else 0)
+        total_items = report.selected_items + bf_count
         text = (
-            f"Seçili: {report.selected_rules} kural · {report.selected_items} öğe · {size}\n"
+            f"Seçili: {report.selected_rules} kural · {total_items} öğe · {size}\n"
             f"Açık dosya denetimi: {'eksik' if report.open_incomplete else 'tamam'}"
         )
         self.query_one("#totals", Static).update(text)
-        self.query_one("#clean", Button).disabled = report.selected_rules == 0
+        self.query_one("#clean", Button).disabled = total_rules == 0
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         if self.orchestrator.state is not AppState.READY:
             return
-        rule_id = event.checkbox.id.removeprefix("check-")
+        cid = event.checkbox.id
+        if cid.startswith("bigfile-"):
+            path = cid.removeprefix("bigfile-")
+            try:
+                self.orchestrator.set_bigfile_selected(path, event.value)
+                self._update_totals()
+            except Exception as exc:
+                self._set_status(f"Büyük dosya seçimi güncellenemedi: {exc}")
+            return
+        rule_id = cid.removeprefix("check-")
         try:
             self.orchestrator.set_selected(rule_id, event.value)
             self._update_totals()
@@ -297,12 +391,21 @@ class SupurgeApp(App[None]):
         rule_id = event.select.id.removeprefix("age-")
         try:
             self.orchestrator.set_age(rule_id, str(event.value))
-            # Yaş eşiği tarama sonucunu etkiler; eski sonuçları yeniden etiketlemek yerine
-            # taramayı yeni eşikle baştan yap.
-            self._set_status("Yaş filtresi değişti; yeniden taranıyor…")
-            self._start_scan()
+            self._update_totals()
+            if self._rescan_timer is not None:
+                self._rescan_timer.stop()
+            self._pending_rescan = True
+            self._rescan_timer = self.set_timer(0.3, self._debounced_rescan)
         except Exception as exc:
             self._set_status(f"Yaş filtresi güncellenemedi: {exc}")
+
+    def _debounced_rescan(self) -> None:
+        self._rescan_timer = None
+        if not self._pending_rescan:
+            return
+        self._pending_rescan = False
+        self._set_status("Yaş filtresi değişti; yeniden taranıyor…")
+        self._start_scan()
 
     def action_show_report(self) -> None:
         if self.orchestrator.state is not AppState.READY or self.orchestrator.report is None:

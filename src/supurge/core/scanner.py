@@ -32,6 +32,7 @@ COMMAND_ESTIMATE_DIRS: dict[str, tuple[str, ...]] = {
 }
 
 _PROGRESS_EVERY = 500
+_PROGRESS_MIN_INTERVAL = 0.25
 _GLOB_CHARS = "*?["
 
 
@@ -148,6 +149,7 @@ def _scan_paths(
     uid = os.getuid()
     foreign = 0
     count = 0
+    last_progress = 0.0
     for root, scope in resolve_roots(rule):
         if any(_within(root, b) for b in blocked):
             continue
@@ -179,7 +181,9 @@ def _scan_paths(
             res.total_bytes += size
             count += 1
             if progress is not None and count % _PROGRESS_EVERY == 0:
-                progress(rule.id, count, res.total_bytes)
+                if _PROGRESS_MIN_INTERVAL <= 0 or time.time() - last_progress >= _PROGRESS_MIN_INTERVAL:
+                    progress(rule.id, count, res.total_bytes)
+                    last_progress = time.time()
         if cancel is not None and cancel.is_set():
             res.warnings.append("tarama iptal edildi, sonuç eksik olabilir")
             break
@@ -301,3 +305,76 @@ def scan_all(
             continue
         results.append(scan_rule(rule, ctx, ages.get(rule.id), now, cancel, progress))
     return results
+
+
+def scan_bigfiles(home: str, threshold_mb: int = 500, age: str = "all",
+                  cancel: threading.Event | None = None,
+                  progress: ProgressFn | None = None,
+                  ctx: SafetyContext | None = None,
+                  now: float | None = None) -> list[Item]:
+    """Ev klasöründeki eşikten büyük dosyaları bulur.
+
+    Sembolik bağlantılar takip edilmez, başka dosya sistemine geçilmez,
+    korumalı klasörler ve never_touch listesi atlanır.
+    """
+    if ctx is None:
+        ctx = SafetyContext.build(home)
+
+    threshold_bytes = threshold_mb * 1024 * 1024
+    days: int | None = None
+    if age and age != "all":
+        days = AGE_DAYS.get(age)
+
+    now = time.time() if now is None else now
+    items: list[Item] = []
+    scanned = 0
+    denied = ctx.denied
+    home_dev = os.lstat(home).st_dev
+
+    def is_denied(path: str) -> bool:
+        return any(_within(path, d) for d in denied)
+
+    stack = [home]
+    while stack:
+        current = stack.pop()
+        if cancel is not None and cancel.is_set():
+            break
+        if is_denied(current):
+            continue
+        try:
+            it = os.scandir(current)
+        except OSError:
+            continue
+        with it:
+            for entry in it:
+                if cancel is not None and cancel.is_set():
+                    break
+                path = entry.path
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                mode = st.st_mode
+                if stat.S_ISDIR(mode):
+                    if st.st_dev != home_dev:
+                        continue
+                    if not is_denied(path):
+                        stack.append(path)
+                elif stat.S_ISREG(mode):
+                    if st.st_size < threshold_bytes:
+                        continue
+                    if days is not None and (now - st.st_mtime) / SECONDS_PER_DAY < days:
+                        continue
+                    scanned += 1
+                    size = disk_bytes(st)
+                    items.append(Item(
+                        path=path, size=size, mtime=st.st_mtime, kind="file",
+                        rule_id="bigfiles", scope_root=home, root=home,
+                        tags=("büyük dosya",),
+                    ))
+                    if progress is not None:
+                        total = sum(i.size for i in items)
+                        progress("bigfiles", scanned, total)
+
+    items.sort(key=lambda i: i.size, reverse=True)
+    return items

@@ -27,7 +27,7 @@ def fake_sudo_loaded():
     return LoadResult(rules=[rule])
 
 
-def fake_report(rules, results, selected, ages, snapshot):
+def fake_report(rules, results, selected, ages, snapshot, **kwargs):
     rule = rules[0]
     is_selected = rule.id in selected
     rr = RuleReport(
@@ -61,7 +61,7 @@ def test_orkestrator_kilit_tarama_rapor_eylem_ve_cikis_sirasi(monkeypatch, tmp_p
     )
     try:
         future = app.start()
-        assert future.done()
+        future.result(timeout=5)  # taramanın bitmesini bekle
         assert app.state is AppState.SCANNING
         report = app.finish_scan()
         assert app.state is AppState.READY
@@ -155,7 +155,7 @@ def test_sudo_uc_yanlis_sonrasi_onayda_sudo_istegi_kalkar(monkeypatch, tmp_path)
 
     monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
 
-    def sudo_report(rules, results, selected, ages, snapshot):
+    def sudo_report(rules, results, selected, ages, snapshot, **kwargs):
         report = fake_report(rules, results, selected, ages, snapshot)
         report.needs_sudo = True
         return report
@@ -226,7 +226,7 @@ def test_sudo_parolasi_dogrulaninca_yurutmeye_gecer_ve_timestamp_kapatilir(monke
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
     monkeypatch.setattr(module, "execute_plan", lambda *args, **kwargs: RunSummary())
 
-    def sudo_report(rules, results, selected, ages, snapshot):
+    def sudo_report(rules, results, selected, ages, snapshot, **kwargs):
         report = fake_report(rules, results, selected, ages, snapshot)
         report.needs_sudo = True
         return report
@@ -283,7 +283,7 @@ def test_parola_dogrulandiktan_sonra_yurutme_baslamadan_kapanirsa_timestamp_kapa
     revoked = []
     monkeypatch.setattr(module, "drop_privileges", lambda: revoked.append(True))
 
-    def sudo_report(rules, results, selected, ages, snapshot):
+    def sudo_report(rules, results, selected, ages, snapshot, **kwargs):
         report = fake_report(rules, results, selected, ages, snapshot)
         report.needs_sudo = True
         return report
@@ -319,7 +319,7 @@ def test_plan_on_kontrol_hatasi_sudo_timestampini_kapatir(monkeypatch, tmp_path)
         lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("invalid plan")),
     )
 
-    def sudo_report(rules, results, selected, ages, snapshot):
+    def sudo_report(rules, results, selected, ages, snapshot, **kwargs):
         report = fake_report(rules, results, selected, ages, snapshot)
         report.needs_sudo = True
         return report
@@ -348,7 +348,7 @@ def test_sudo_iptalinde_plan_disi_kalir(monkeypatch, tmp_path):
 
     monkeypatch.setattr(module, "load_rules", lambda *args: fake_sudo_loaded())
 
-    def sudo_report(rules, results, selected, ages, snapshot):
+    def sudo_report(rules, results, selected, ages, snapshot, **kwargs):
         report = fake_report(rules, results, selected, ages, snapshot)
         report.needs_sudo = True
         return report

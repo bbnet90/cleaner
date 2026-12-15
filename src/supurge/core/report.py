@@ -41,6 +41,8 @@ class Report:
     unknown_size_rules: int = 0       # seçili ama boyutu bilinmeyen kurallar
     needs_sudo: bool = False          # seçili bir sudo kuralı var mı
     open_incomplete: bool = False     # bazı süreçlere erişilemedi
+    bigfiles: list[Item] = field(default_factory=list)    # büyük dosya öğeleri
+    bigfile_selected: set[str] = field(default_factory=set)  # seçili büyük dosya yolları
 
 
 def format_size(n: int) -> str:
@@ -59,11 +61,15 @@ def build_report(
     ages: dict[str, str] | None = None,
     open_snapshot: OpenFilesSnapshot | None = None,
     running: dict[str, list[str]] | None = None,
+    bigfiles: list[Item] | None = None,
+    bigfile_selected: set[str] | None = None,
 ) -> Report:
     """Tarama sonuçlarından rapor üretir.
 
     `selected`: seçili kural kimlikleri (None ise her kuralın varsayılanı).
     `running`: kural kimliği -> şu an çalışan uygulamalar (uyarı için).
+    `bigfiles`: büyük dosya tarama sonuçları.
+    `bigfile_selected`: seçili büyük dosya yolları.
     """
     by_id = {r.id: r for r in rules}
     ages = ages or {}
@@ -98,6 +104,13 @@ def build_report(
                 report.unknown_size_rules += 1
             if rule.needs_sudo:
                 report.needs_sudo = True
+
+    report.bigfiles = list(bigfiles or [])
+    report.bigfile_selected = set(bigfile_selected or [])
+    report.selected_items += len(report.bigfile_selected)
+    report.selected_bytes += sum(i.size for i in report.bigfiles if i.path in report.bigfile_selected)
+    report.selected_rules += 1 if report.bigfile_selected else 0
+
     if open_snapshot is not None:
         report.open_incomplete = open_snapshot.incomplete
     return report
@@ -161,4 +174,16 @@ def format_report(report: Report, home: str | None = None, max_items: int = 10) 
             lines.append(f"    ! {w}")
         if len(rr.warnings) > 3:
             lines.append(f"    ! ... ve {len(rr.warnings) - 3} uyarı daha")
+
+    # Büyük dosyalar bölümü
+    if report.bigfiles:
+        lines += ["", "== Büyük Dosyalar =="]
+        bf_selected = report.bigfile_selected
+        for item in report.bigfiles:
+            box = "[x]" if item.path in bf_selected else "[ ]"
+            short = _short(item.path, home)
+            lines.append(f"{box} {format_size(item.size):>9}  {short}")
+        if len(report.bigfiles) > max_items:
+            lines.append(f"    ... ve {len(report.bigfiles) - max_items} büyük dosya daha")
+
     return "\n".join(lines)

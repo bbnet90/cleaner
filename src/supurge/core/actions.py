@@ -79,6 +79,7 @@ def build_plan(report: Report, exclude_sudo: bool = False) -> Plan:
 
     Öğeler (kapsam, kök) bazında gruplanır. Yalnızca raporlanan kurallar plana girmez.
     `exclude_sudo`: sudo isteyen kuralları dışarıda bırakır (şifre adımı iptal edildiyse).
+    Büyük dosyalar (report.bigfile_selected) çöp kutusuna taşıma eylenine eklenir.
     """
     actions: list[Action] = []
     for rr in report.rules:
@@ -104,6 +105,18 @@ def build_plan(report: Report, exclude_sudo: bool = False) -> Plan:
                 min_age_days=min_age, own_files_only=rule.own_files_only,
                 skip_open_files=rule.skip_open_files,
             ))
+
+    # Büyük dosyalar: seçili olanları çöp kutusuna taşıma eyleni olarak ekle.
+    if report.bigfile_selected:
+        bf_items = [i for i in report.bigfiles if i.path in report.bigfile_selected]
+        if bf_items:
+            actions.append(Action(
+                Method.TRASH, "bigfiles",
+                targets=tuple(i.path for i in bf_items),
+                scope_root=bf_items[0].scope_root if bf_items else "",
+                root=bf_items[0].root if bf_items else None,
+            ))
+
     actions.sort(key=lambda a: KIND_ORDER[a.kind])   # kararlı sıralama
     return Plan(tuple(actions))
 
