@@ -16,6 +16,31 @@ from ..app.state import AppState
 from ..core.models import Method, Risk
 from ..core.report import AGE_LABELS, METHOD_LABELS, format_report, format_size
 
+# Widget ID constants (avoid magic strings)
+ID_CHECK = "check-"
+ID_AGE = "age-"
+ID_BIGFILE = "bigfile-"
+ID_BTN_REPORT = "report"
+ID_BTN_CLEAN = "clean"
+ID_BTN_CANCEL_SCAN = "cancel-scan"
+ID_BTN_CANCEL_EXEC = "cancel-execution"
+ID_BTN_RESCAN = "rescan"
+ID_BTN_UNDO = "undo"
+ID_BTN_EXIT = "exit"
+ID_BTN_CONFIRM = "confirm"
+ID_BTN_CANCEL = "cancel"
+ID_BTN_SUDO_CANCEL = "sudo-cancel"
+ID_BTN_SUDO_VERIFY = "sudo-verify"
+ID_BTN_CLOSE_REPORT = "close-report"
+ID_SUDO_PASSWORD = "sudo-password"
+
+# CSS query selector constants
+Q_BTN_CLEAN = "#clean"
+Q_BTN_RESCAN = "#rescan"
+Q_BTN_EXIT = "#exit"
+Q_BTN_UNDO = "#undo"
+Q_SCAN_PROGRESS = "#scan-progress"
+
 
 class ConfirmScreen(ModalScreen[bool]):
     """Yıkıcı işlem öncesi açık onay."""
@@ -174,13 +199,13 @@ class SupurgeApp(App[None]):
         with Vertical(id="summary-panel"):
             yield Static("", id="summary-text")
         with Horizontal(id="actions"):
-            yield Button("Rapor", id="report")
-            yield Button("Temizle", variant="warning", id="clean", disabled=True)
-            yield Button("Taramayı iptal et", id="cancel-scan", disabled=True)
-            yield Button("İşlemi durdur", id="cancel-execution", disabled=True)
-            yield Button("Yeniden tara", id="rescan", disabled=True)
-            yield Button("Geri al", id="undo", disabled=True)
-            yield Button("Çıkış", id="exit", disabled=True)
+            yield Button("Rapor", id=ID_BTN_REPORT)
+            yield Button("Temizle", variant="warning", id=ID_BTN_CLEAN, disabled=True)
+            yield Button("Taramayı iptal et", id=ID_BTN_CANCEL_SCAN, disabled=True)
+            yield Button("İşlemi durdur", id=ID_BTN_CANCEL_EXEC, disabled=True)
+            yield Button("Yeniden tara", id=ID_BTN_RESCAN, disabled=True)
+            yield Button("Geri al", id=ID_BTN_UNDO, disabled=True)
+            yield Button("Çıkış", id=ID_BTN_EXIT, disabled=True)
         yield Static("Dry-run varsayılandır. Kullanıcı dosyaları kalıcı silinmez; çöp kutusuna taşınır.", id="footer-note")
         yield Footer()
 
@@ -206,10 +231,10 @@ class SupurgeApp(App[None]):
             pass
 
     def _start_scan(self, *, initial: bool = False) -> None:
-        self.query_one("#clean", Button).disabled = True
-        self.query_one("#rescan", Button).disabled = True
+        self.query_one(Q_BTN_CLEAN, Button).disabled = True
+        self.query_one(Q_BTN_RESCAN, Button).disabled = True
         self.query_one("#cancel-scan", Button).disabled = False
-        self.query_one("#scan-progress", ProgressBar).display = True
+        self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = True
         self.query_one("#rules", VerticalScroll).display = False
         self.query_one("#bigfiles", VerticalScroll).display = False
         self.query_one("#summary-panel").display = False
@@ -328,9 +353,9 @@ class SupurgeApp(App[None]):
     async def _show_ready(self, report) -> None:
         self._set_status("Tarama tamamlandı. Seçimleri gözden geçir.")
         self.query_one("#cancel-scan", Button).disabled = True
-        self.query_one("#scan-progress", ProgressBar).display = False
-        self.query_one("#clean", Button).disabled = report.selected_rules == 0 and not report.bigfile_selected
-        self.query_one("#rescan", Button).disabled = False
+        self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = False
+        self.query_one(Q_BTN_CLEAN, Button).disabled = report.selected_rules == 0 and not report.bigfile_selected
+        self.query_one(Q_BTN_RESCAN, Button).disabled = False
         self.query_one("#rules", VerticalScroll).display = True
         self.query_one("#bigfiles", VerticalScroll).display = True
         await self._build_rule_list()
@@ -352,7 +377,7 @@ class SupurgeApp(App[None]):
             f"Açık dosya denetimi: {'eksik' if report.open_incomplete else 'tamam'}"
         )
         self.query_one("#totals", Static).update(text)
-        self.query_one("#clean", Button).disabled = total_rules == 0
+        self.query_one(Q_BTN_CLEAN, Button).disabled = total_rules == 0
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         if self.orchestrator.state is not AppState.READY:
@@ -487,8 +512,8 @@ class SupurgeApp(App[None]):
 
     def _start_execution(self) -> None:
         self._set_status("Temizlik çalışıyor…")
-        self.query_one("#scan-progress", ProgressBar).display = True
-        self.query_one("#clean", Button).disabled = True
+        self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = True
+        self.query_one(Q_BTN_CLEAN, Button).disabled = True
         self.query_one("#cancel-execution", Button).disabled = False
         self.query_one("#cancel-execution", Button).display = True
         self.run_worker(self._execute_worker(), name="execute", exclusive=True)
@@ -526,16 +551,16 @@ class SupurgeApp(App[None]):
 
     def _show_summary(self, summary, error: str | None = None) -> None:
         self.query_one("#rules", VerticalScroll).display = False
-        self.query_one("#scan-progress", ProgressBar).display = False
+        self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = False
         self.query_one("#totals", Static).display = False
         self.query_one("#summary-panel").display = True
         self.query_one("#cancel-execution", Button).disabled = True
         self.query_one("#cancel-execution", Button).display = False
-        self.query_one("#rescan", Button).disabled = False
-        self.query_one("#exit", Button).disabled = False
+        self.query_one(Q_BTN_RESCAN, Button).disabled = False
+        self.query_one(Q_BTN_EXIT, Button).disabled = False
         if summary is None:
             body = f"Çalışma güvenli biçimde durdu.\n\nHata: {error or 'Bilinmeyen hata'}"
-            self.query_one("#undo", Button).disabled = True
+            self.query_one(Q_BTN_UNDO, Button).disabled = True
         else:
             body = (
                 f"Çalışma tamamlandı{' (iptal edildi)' if summary.cancelled else ''}.\n\n"
@@ -547,7 +572,7 @@ class SupurgeApp(App[None]):
                 f"Günlük: {summary.log_path}\n"
                 "Geri alma yalnızca çöp kutusuna taşınan öğeleri geri getirir."
             )
-            self.query_one("#undo", Button).disabled = summary.moved_bytes <= 0
+            self.query_one(Q_BTN_UNDO, Button).disabled = summary.moved_bytes <= 0
         self.query_one("#summary-text", Static).update(body)
         self._set_status("Özet")
 
@@ -561,21 +586,21 @@ class SupurgeApp(App[None]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
-        if button_id == "report":
+        if button_id == ID_BTN_REPORT:
             self.action_show_report()
-        elif button_id == "clean":
+        elif button_id == ID_BTN_CLEAN:
             self._begin_cleanup()
-        elif button_id == "cancel-scan":
+        elif button_id == ID_BTN_CANCEL_SCAN:
             self.action_cancel_current()
-        elif button_id == "cancel-execution":
+        elif button_id == ID_BTN_CANCEL_EXEC:
             self.action_cancel_current()
-        elif button_id == "rescan":
+        elif button_id == ID_BTN_RESCAN:
             if self.orchestrator.state in (AppState.READY, AppState.SUMMARY):
                 self.query_one("#totals", Static).display = True
                 self._start_scan()
-        elif button_id == "undo":
+        elif button_id == ID_BTN_UNDO:
             self.run_worker(self._undo_worker(), name="undo", exclusive=True)
-        elif button_id == "exit":
+        elif button_id == ID_BTN_EXIT:
             self.run_worker(self._exit_worker(), name="exit", exclusive=True)
 
     async def _undo_worker(self) -> None:

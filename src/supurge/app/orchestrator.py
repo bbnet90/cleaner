@@ -12,7 +12,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
-from ..core.actions import build_plan, execute_plan
+from ..core.actions import build_plan, execute_plan, ItemStateFn
 from ..core.lock import LockError, RunLock
 from ..core.models import CLEANUP_AGES, Item, RunSummary, Settings
 from ..core.openfiles import OpenFilesSnapshot, take_snapshot
@@ -23,7 +23,7 @@ from ..core.runlog import RunLog, prune_runs
 from ..core.safety import SafetyContext
 from ..core.scanner import ProgressFn, scan_all, scan_bigfiles
 from ..core.privilege import drop_privileges, verify_password
-from .state import AppState, Event, StateMachine
+from .state import AppState, Event, StateMachine, Transition
 
 
 class OrchestratorError(RuntimeError):
@@ -220,7 +220,7 @@ class Orchestrator:
     def close_report(self) -> None:
         self.machine.dispatch(Event.REPORT_CLOSED)
 
-    def begin_cleanup(self):
+    def begin_cleanup(self) -> Transition:
         if self.state is not AppState.READY or self.report is None:
             raise OrchestratorError("temizleme yalnızca HAZIR durumunda başlatılabilir")
         self._sudo_authorized = False
@@ -230,7 +230,7 @@ class Orchestrator:
             selected_count=self.report.selected_rules,
         )
 
-    def confirm_cleanup(self):
+    def confirm_cleanup(self) -> Transition:
         if self.state is not AppState.CONFIRMATION or self.report is None:
             raise OrchestratorError("onay paneli açık değil")
         return self.machine.dispatch(
@@ -238,7 +238,7 @@ class Orchestrator:
             needs_sudo=self.report.needs_sudo and not self.machine.sudo_excluded,
         )
 
-    def verify_sudo(self, password: bytearray):
+    def verify_sudo(self, password: bytearray) -> Transition | None:
         """Parolayı core katmanında doğrular; parolayı saklamaz veya günlüğe yazmaz."""
         if self.state is not AppState.PASSWORD:
             raise OrchestratorError("şifre doğrulama beklenmiyor")
@@ -259,11 +259,11 @@ class Orchestrator:
             self.sudo_error = "Sudo parolası doğrulanamadı."
             return self.sudo_failed()
 
-    def sudo_failed(self):
+    def sudo_failed(self) -> Transition:
         self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_WRONG)
 
-    def sudo_cancelled(self):
+    def sudo_cancelled(self) -> Transition:
         self._sudo_authorized = False
         return self.machine.dispatch(Event.PASSWORD_CANCELLED)
 
@@ -276,7 +276,7 @@ class Orchestrator:
             raise OrchestratorError("çalışan temizlik yok")
         self._execution_cancel.set()
 
-    def execute(self, *, progress=None, item_state=None) -> RunSummary:
+    def execute(self, *, progress: ProgressFn | None = None, item_state: ItemStateFn | None = None) -> RunSummary:
         """Onaylanmış planı günlük ve taze açık-dosya snapshot'ı ile yürütür."""
         try:
             with self._lifecycle_lock:
