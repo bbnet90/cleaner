@@ -588,11 +588,7 @@ class SupurgeApp(App[None]):
         elif button_id == "undo":
             self.run_worker(self._undo_worker(), name="undo", exclusive=True)
         elif button_id == "exit":
-            if self.orchestrator.state is AppState.SUMMARY:
-                self.orchestrator.exit()
-            else:
-                self._close_orchestrator()
-            self.exit()
+            self.run_worker(self._exit_worker(), name="exit", exclusive=True)
 
     async def _undo_worker(self) -> None:
         try:
@@ -611,9 +607,15 @@ class SupurgeApp(App[None]):
         except Exception:
             pass
 
-    def action_quit(self) -> None:
-        self._close_orchestrator()
+    async def _exit_worker(self) -> None:
+        try:
+            await asyncio.to_thread(self.orchestrator.close)
+        except Exception:
+            pass
         self.exit()
+
+    def action_quit(self) -> None:
+        self.run_worker(self._exit_worker(), name="exit", exclusive=True)
 
 
 def run() -> None:
