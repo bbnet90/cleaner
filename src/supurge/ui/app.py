@@ -280,17 +280,7 @@ class SupurgeApp(App[None]):
             id=f"check-{rule.id}",
             classes="rule-check",
         )
-        detail = (
-            f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
-            f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
-        )
-        if rr.skipped_open:
-            detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
-        if rule.reason:
-            detail += f"\n{rule.reason}"
-        if rr.warnings:
-            detail += f"\nUyarı: {rr.warnings[0]}"
-        row_widgets = [check, Static(detail, classes="rule-detail")]
+        row_widgets = [check, Static(self._format_detail(rule, rr), classes="rule-detail")]
         if rule.age:
             options = [
                 (AGE_LABELS.get(age, age), age)
@@ -301,6 +291,19 @@ class SupurgeApp(App[None]):
                        id=f"age-{rule.id}", classes="age-select")
             )
         return Horizontal(*row_widgets, classes="rule-row")
+
+    def _format_detail(self, rule, rr) -> str:
+        detail = (
+            f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
+            f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
+        )
+        if rr.skipped_open:
+            detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
+        if rule.reason:
+            detail += f"\n{rule.reason}"
+        if rr.warnings:
+            detail += f"\nUyarı: {rr.warnings[0]}"
+        return detail
 
     def _update_rule_widget(self, rule_id: str) -> None:
         report = self.orchestrator.report
@@ -313,29 +316,14 @@ class SupurgeApp(App[None]):
         row = self._rule_rows.get(rule_id)
         if row is None:
             return
-        # Update checkbox
         check = row.query_one(f"#check-{rule_id}", Checkbox)
         risk = " · RİSKLİ" if rule.risk is Risk.RISKY else ""
         check.label = f"{rule.name}{risk}"
         check.value = rr.selected
         check.disabled = rule.method is Method.REPORT_ONLY
-        # Update detail
-        detail = (
-            f"{METHOD_LABELS[rule.method]} · {len(rr.items)} öğe · "
-            f"{format_size(rr.total_bytes) if rr.size_known else 'boyut bilinmiyor'}"
-        )
-        if rr.skipped_open:
-            detail += f" · {len(rr.skipped_open)} açık dosya atlanacak"
-        if rule.reason:
-            detail += f"\n{rule.reason}"
-        if rr.warnings:
-            detail += f"\nUyarı: {rr.warnings[0]}"
-        detail_widget = row.query_one(".rule-detail", Static)
-        detail_widget.update(detail)
-        # Update age select if present
+        row.query_one(".rule-detail", Static).update(self._format_detail(rule, rr))
         if rule.age and rule_id in self._age_selects:
-            age_select = self._age_selects[rule_id]
-            age_select.value = rr.age_choice or rule.default_age
+            self._age_selects[rule_id].value = rr.age_choice or rule.default_age
 
     async def _show_ready(self, report) -> None:
         self._set_status("Tarama tamamlandı. Seçimleri gözden geçir.")

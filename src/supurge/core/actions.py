@@ -283,7 +283,6 @@ def execute_plan(
                         elif not (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode)):
                             skip(path, "özel dosya")
                             emit_state(action.rule_id, path, "ATLANDI")
-                            emit_state(action.rule_id, path, "ATLANDI")
                         else:
                             emit_state(action.rule_id, path, "ÇALIŞIYOR")
                             os.unlink(path)

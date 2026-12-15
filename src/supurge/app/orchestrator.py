@@ -14,7 +14,7 @@ from typing import Callable
 
 from ..core.actions import build_plan, execute_plan
 from ..core.lock import LockError, RunLock
-from ..core.models import Item, RunSummary, Settings
+from ..core.models import CLEANUP_AGES, Item, RunSummary, Settings
 from ..core.openfiles import OpenFilesSnapshot, take_snapshot
 from ..core.paths import lock_path, state_dir, user_rules_path
 from ..core.report import Report, build_report
@@ -185,7 +185,6 @@ class Orchestrator:
         known = {rule.id for rule in self.loaded.rules if rule.age} if self.loaded else set()
         if rule_id not in known:
             raise KeyError(rule_id)
-        from ..core.models import CLEANUP_AGES
         if choice not in CLEANUP_AGES:
             raise ValueError(f"geçersiz yaş seçimi: {choice}")
         self.ages[rule_id] = choice
