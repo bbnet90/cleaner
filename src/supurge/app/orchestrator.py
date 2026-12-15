@@ -225,9 +225,10 @@ class Orchestrator:
             raise OrchestratorError("temizleme yalnızca HAZIR durumunda başlatılabilir")
         self._sudo_authorized = False
         self.sudo_error = ""
+        selected_count = self.report.selected_rules + (1 if self.report.bigfile_selected else 0)
         return self.machine.dispatch(
             Event.CLEAN,
-            selected_count=self.report.selected_rules,
+            selected_count=selected_count,
         )
 
     def confirm_cleanup(self) -> Transition:

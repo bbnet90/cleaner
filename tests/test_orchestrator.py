@@ -5,7 +5,7 @@ import pytest
 from supurge.app.orchestrator import Orchestrator, OrchestratorError
 from supurge.app.state import AppState, Event
 from supurge.core.lock import RunLock
-from supurge.core.models import Method, Rule, RunSummary
+from supurge.core.models import Item, Method, Rule, RunSummary
 from supurge.core.openfiles import OpenFilesSnapshot
 from supurge.core.report import Report, RuleReport
 from supurge.core.rules import DefaultRulesError, LoadResult
@@ -372,5 +372,71 @@ def test_sudo_iptalinde_plan_disi_kalir(monkeypatch, tmp_path):
         summary = app.execute()
         assert summary.done == 0
         assert app.state is AppState.SUMMARY
+    finally:
+        app.close()
+
+
+def test_bigfile_selection_and_cleanup(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+
+    def take_snapshot():
+        return OpenFilesSnapshot(frozenset(), False, 1.0)
+
+    def fake_report_with_bigfiles(rules, results, selected, ages, snapshot, **kwargs):
+        report = fake_report(rules, results, selected, ages, snapshot)
+        report.bigfiles = [
+            Item(path="/home/user/big1.iso", size=2_000_000_000, mtime=1.0, kind="file",
+                 rule_id="bigfiles", scope_root="/home/user", root="/home/user", tags=("büyük dosya",)),
+            Item(path="/home/user/big2.iso", size=1_000_000_000, mtime=2.0, kind="file",
+                 rule_id="bigfiles", scope_root="/home/user", root="/home/user", tags=("büyük dosya",)),
+        ]
+        report.bigfile_selected = {"/home/user/big1.iso"}
+        return report
+
+    app = Orchestrator(
+        tmp_path,
+        scan_fn=lambda *args: ([], []),
+        snapshot_fn=take_snapshot,
+        report_fn=fake_report_with_bigfiles,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        app.bigfiles = app.report.bigfiles
+        app.bigfile_selected = set(app.report.bigfile_selected)
+        # Bigfile selection works (must be in READY state)
+        app.set_bigfile_selected("/home/user/big2.iso", True)
+        assert "/home/user/big2.iso" in app.bigfile_selected
+        assert "/home/user/big1.iso" in app.bigfile_selected
+        # Toggle off big1
+        app.set_bigfile_selected("/home/user/big1.iso", False)
+        assert "/home/user/big1.iso" not in app.bigfile_selected
+        assert "/home/user/big2.iso" in app.bigfile_selected
+        # begin_cleanup includes bigfiles in selected_count (> 0 even with 0 rules)
+        transition = app.begin_cleanup()
+        assert transition.current is AppState.CONFIRMATION
+        assert app.state is AppState.CONFIRMATION
+    finally:
+        app.close()
+
+
+def test_bigfile_selection_unknown_path_rejected(monkeypatch, tmp_path):
+    import supurge.app.orchestrator as module
+
+    monkeypatch.setattr(module, "load_rules", lambda *args: fake_loaded())
+
+    app = Orchestrator(
+        tmp_path,
+        scan_fn=lambda *args: ([], []),
+        snapshot_fn=lambda: OpenFilesSnapshot(frozenset(), False, 1.0),
+        report_fn=fake_report,
+    )
+    try:
+        app.start().result()
+        app.finish_scan()
+        with pytest.raises(KeyError):
+            app.set_bigfile_selected("/nonexistent/path", True)
     finally:
         app.close()

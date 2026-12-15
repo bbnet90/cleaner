@@ -267,7 +267,12 @@ class SupurgeApp(App[None]):
         except Exception as exc:
             self._set_status(f"Tarama başlatılamadı: {exc}")
             self.query_one("#cancel-scan", Button).disabled = True
+            self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = False
+            self.query_one("#rules", VerticalScroll).display = True
+            self.query_one("#bigfiles", VerticalScroll).display = True
             self.query_one("#exit", Button).disabled = False
+            self.query_one(Q_BTN_CLEAN, Button).disabled = True
+            self.query_one(Q_BTN_RESCAN, Button).disabled = False
 
     async def _build_rule_list(self) -> None:
         container = self.query_one("#rules", VerticalScroll)
@@ -434,21 +439,21 @@ class SupurgeApp(App[None]):
         except Exception as exc:
             self._set_status(f"Seçim güncellenemedi: {exc}")
 
-    def on_input_changed(self, event: Input.Changed) -> None:
+    async def on_input_changed(self, event: Input.Changed) -> None:
         if self.orchestrator.state is not AppState.READY:
             return
         if event.input.id == ID_SEARCH_INPUT:
             self._search_text = event.value or ""
-            self._build_rule_list()
+            await self._build_rule_list()
             self._update_totals()
 
-    def on_select_changed(self, event: Select.Changed) -> None:
+    async def on_select_changed(self, event: Select.Changed) -> None:
         if self.orchestrator.state is not AppState.READY or event.value is Select.BLANK:
             return
         select_id = event.select.id
         if select_id == ID_CATEGORY_FILTER:
             self._category_filter = None if event.value == "all" else str(event.value)
-            self._build_rule_list()
+            await self._build_rule_list()
             self._update_totals()
             return
         rule_id = select_id.removeprefix(ID_AGE)
