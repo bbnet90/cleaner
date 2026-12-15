@@ -41,6 +41,11 @@ Q_BTN_EXIT = "#exit"
 Q_BTN_UNDO = "#undo"
 Q_SCAN_PROGRESS = "#scan-progress"
 
+ID_SEARCH_INPUT = "search-input"
+ID_CATEGORY_FILTER = "category-filter"
+ID_KEYBOARD_HINTS = "keyboard-hints"
+ID_FILTER_ROW = "filter-row"
+
 
 class ConfirmScreen(ModalScreen[bool]):
     """Yıkıcı işlem öncesi açık onay."""
@@ -160,6 +165,9 @@ class SupurgeApp(App[None]):
     #status { height: auto; padding: 0 1; color: $text-muted; }
     #scan-progress { height: 1; margin: 0 1; }
     #totals { height: auto; padding: 1; border: round $primary; margin: 1; }
+    #filter-row { height: auto; padding: 0 1; margin: 0 1; }
+    #search-input { width: 30; margin: 0 1; }
+    #category-filter { width: 22; margin: 0 1; }
     #rules { height: 1fr; border: round $surface; margin: 0 1; }
     #bigfiles { height: auto; border: round $surface; margin: 0 1; }
     .rule-row { height: auto; min-height: 3; padding: 0 1; border-bottom: solid $surface; }
@@ -173,6 +181,7 @@ class SupurgeApp(App[None]):
     #summary-panel { height: 1fr; padding: 1 2; }
     #summary-text { height: 1fr; }
     #footer-note { height: auto; padding: 0 1; color: $text-muted; }
+    #keyboard-hints { height: auto; padding: 0 1; color: $text-muted; text-align: center; }
     """
 
     def __init__(self, orchestrator: Orchestrator | None = None) -> None:
@@ -184,6 +193,9 @@ class SupurgeApp(App[None]):
         self._bigfile_rows: dict[str, object] = {}
         self._pending_rescan = False
         self._rescan_timer: object | None = None
+        self._search_text: str = ""
+        self._category_filter: str | None = None
+        self._all_categories: list[str] = []
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -194,6 +206,9 @@ class SupurgeApp(App[None]):
         yield Static("Başlatılıyor…", id="status")
         yield ProgressBar(total=None, show_eta=False, id="scan-progress")
         yield Static("Rapor hazırlanıyor…", id="totals")
+        with Horizontal(id=ID_FILTER_ROW):
+            yield Input(placeholder="Ara…", id=ID_SEARCH_INPUT)
+            yield Select([("Tümü", "all")], value="all", id=ID_CATEGORY_FILTER, allow_blank=False)
         yield VerticalScroll(id="rules")
         yield VerticalScroll(id="bigfiles")
         with Vertical(id="summary-panel"):
@@ -207,6 +222,7 @@ class SupurgeApp(App[None]):
             yield Button("Geri al", id=ID_BTN_UNDO, disabled=True)
             yield Button("Çıkış", id=ID_BTN_EXIT, disabled=True)
         yield Static("Dry-run varsayılandır. Kullanıcı dosyaları kalıcı silinmez; çöp kutusuna taşınır.", id="footer-note")
+        yield Static("r: Rapor · c: Temizle · esc: İptal · ctrl+c: Çıkış", id=ID_KEYBOARD_HINTS)
         yield Footer()
 
     async def on_mount(self) -> None:
@@ -261,8 +277,28 @@ class SupurgeApp(App[None]):
         report = self.orchestrator.report
         if report is None:
             return
-        previous_category = None
+        # Collect categories for filter dropdown
+        categories = sorted({rr.rule.category for rr in report.rules})
+        self._all_categories = categories
+        cat_select = self.query_one(f"#{ID_CATEGORY_FILTER}", Select)
+        cat_select.set_options([("Tümü", "all")] + [(c, c) for c in categories])
+        if self._category_filter not in ("all", None, *categories):
+            self._category_filter = "all"
+        # Filter rules by search text and category
+        filtered = []
+        search = self._search_text.lower()
         for rr in report.rules:
+            rule = rr.rule
+            if search and search not in rule.name.lower() and search not in rule.category.lower():
+                continue
+            if self._category_filter and self._category_filter != "all" and rule.category != self._category_filter:
+                continue
+            filtered.append(rr)
+        if not filtered:
+            await container.mount(Label("Kural bulunamadı."))
+            return
+        previous_category = None
+        for rr in filtered:
             rule = rr.rule
             if rule.category != previous_category:
                 previous_category = rule.category
@@ -398,10 +434,24 @@ class SupurgeApp(App[None]):
         except Exception as exc:
             self._set_status(f"Seçim güncellenemedi: {exc}")
 
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if self.orchestrator.state is not AppState.READY:
+            return
+        if event.input.id == ID_SEARCH_INPUT:
+            self._search_text = event.value or ""
+            self._build_rule_list()
+            self._update_totals()
+
     def on_select_changed(self, event: Select.Changed) -> None:
         if self.orchestrator.state is not AppState.READY or event.value is Select.BLANK:
             return
-        rule_id = event.select.id.removeprefix("age-")
+        select_id = event.select.id
+        if select_id == ID_CATEGORY_FILTER:
+            self._category_filter = None if event.value == "all" else str(event.value)
+            self._build_rule_list()
+            self._update_totals()
+            return
+        rule_id = select_id.removeprefix(ID_AGE)
         try:
             self.orchestrator.set_age(rule_id, str(event.value))
             self._update_totals()
