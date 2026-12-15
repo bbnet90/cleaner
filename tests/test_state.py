@@ -106,3 +106,14 @@ def test_eylem_alt_durumlari(start, end):
 def test_gecersiz_eylem_alt_durumlari_reddedilir(start, end):
     with pytest.raises(InvalidTransition):
         transition_action(start, end)
+
+
+
+def test_yeni_temizlik_oturumu_onceki_sudo_dislamasini_sifirlar():
+    machine = StateMachine(
+        state=AppState.READY, password_attempts=2, sudo_excluded=True
+    )
+    machine.dispatch(Event.CLEAN, selected_count=1)
+    assert machine.state is AppState.CONFIRMATION
+    assert machine.password_attempts == 0
+    assert not machine.sudo_excluded

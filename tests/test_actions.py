@@ -207,14 +207,15 @@ def test_run_command_kabuksuz_ve_sudo_n_kullanir(monkeypatch):
 
     monkeypatch.setattr(actions.subprocess, "run", fake_run)
 
-    result = run_command(("dnf", "clean", "all"), needs_sudo=True)
+    result = run_command(("dnf", "clean", "all"), needs_sudo=True, sudo_authorized=True)
 
     assert result == CommandOutcome(0, "çıktı")
-    assert called["argv"] == ("sudo", "-n", "dnf", "clean", "all")
+    assert called["argv"] == ["sudo", "-n", "dnf", "clean", "all"]
     assert called["stdin"] is actions.subprocess.DEVNULL
     assert called["capture_output"] is True
     assert called["text"] is True
     assert called["check"] is False
+    assert called["shell"] is False
 
 
 @pytest.mark.parametrize(
@@ -491,7 +492,7 @@ def test_execute_command_sahte_calistirici_ile_calistirir(tmp_path):
 
     with make_log(tmp_path) as log:
         summary = execute_plan(Plan((action,)), SafetyContext.build(str(tmp_path)), log,
-                               command_runner=runner, now=1_800_000_000)
+                               command_runner=runner, now=1_800_000_000, sudo_authorized=True)
 
     assert calls == [(("dnf", "clean", "all"), True)]
     assert summary.done == 1
@@ -633,3 +634,35 @@ def test_eylem_durum_callback_hatasi_temizligi_durdurmaz(tmp_path):
 
     assert summary.done == 1
     assert not file.exists()
+
+
+
+def test_run_command_sudo_yetkisi_olmadan_subprocess_cagirilmaz(monkeypatch):
+    called = []
+    monkeypatch.setattr(actions.subprocess, "run", lambda *a, **k: called.append(True))
+    result = run_command(("dnf", "clean", "all"), needs_sudo=True)
+    assert result.returncode == 126
+    assert called == []
+
+
+def test_sudo_eylemi_yetki_olmadan_plan_yurutulamaz(tmp_path):
+    action = Action(Method.COMMAND, "dnf", command=("dnf", "clean", "all"), needs_sudo=True)
+    with make_log(tmp_path) as log:
+        with pytest.raises(PlanError, match="sudo yetkisi"):
+            execute_plan(Plan((action,)), SafetyContext.build(str(tmp_path)), log)
+
+
+
+def test_sudo_izin_listesi_yalnizca_uc_programdir():
+    from supurge.core.models import ALLOWED_COMMANDS
+
+    assert ALLOWED_COMMANDS == frozenset({"dnf", "flatpak", "journalctl"})
+
+
+@pytest.mark.parametrize("program", ["bash", "sh", "python", "sudo", "rm", "curl"])
+def test_izin_listesi_disindaki_programlar_reddedilir(monkeypatch, program):
+    called = []
+    monkeypatch.setattr(actions.subprocess, "run", lambda *a, **k: called.append((a, k)))
+    result = run_command((program, "--version"), needs_sudo=False)
+    assert result.returncode == 126
+    assert called == []
