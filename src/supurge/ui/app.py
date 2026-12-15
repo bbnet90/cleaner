@@ -43,8 +43,9 @@ Q_SCAN_PROGRESS = "#scan-progress"
 
 ID_SEARCH_INPUT = "search-input"
 ID_CATEGORY_FILTER = "category-filter"
-ID_KEYBOARD_HINTS = "keyboard-hints"
+ID_FILTER_STATUS = "filter-status"
 ID_FILTER_ROW = "filter-row"
+ID_KEYBOARD_HINTS = "keyboard-hints"
 
 
 class ConfirmScreen(ModalScreen[bool]):
@@ -168,6 +169,7 @@ class SupurgeApp(App[None]):
     #filter-row { height: auto; padding: 0 1; margin: 0 1; }
     #search-input { width: 30; margin: 0 1; }
     #category-filter { width: 22; margin: 0 1; }
+    #filter-status { width: 1fr; color: $text-muted; text-align: right; margin: 0 1; }
     #rules { height: 1fr; border: round $surface; margin: 0 1; }
     #bigfiles { height: auto; border: round $surface; margin: 0 1; }
     .rule-row { height: auto; min-height: 3; padding: 0 1; border-bottom: solid $surface; }
@@ -209,6 +211,7 @@ class SupurgeApp(App[None]):
         with Horizontal(id=ID_FILTER_ROW):
             yield Input(placeholder="Ara…", id=ID_SEARCH_INPUT)
             yield Select([("Tümü", "all")], value="all", id=ID_CATEGORY_FILTER, allow_blank=False)
+            yield Static("", id="filter-status")
         yield VerticalScroll(id="rules")
         yield VerticalScroll(id="bigfiles")
         with Vertical(id="summary-panel"):
@@ -402,6 +405,7 @@ class SupurgeApp(App[None]):
         await self._build_rule_list()
         await self._build_bigfile_list()
         self._update_totals()
+        self._update_filter_status()
 
     def _update_totals(self) -> None:
         report = self.orchestrator.report
@@ -419,6 +423,29 @@ class SupurgeApp(App[None]):
         )
         self.query_one("#totals", Static).update(text)
         self.query_one(Q_BTN_CLEAN, Button).disabled = total_rules == 0
+
+    def _update_filter_status(self) -> None:
+        report = self.orchestrator.report
+        if report is None:
+            return
+        search = self._search_text.lower()
+        category = self._category_filter
+        matching = 0
+        for rr in report.rules:
+            rule = rr.rule
+            if search and search not in rule.name.lower() and search not in rule.category.lower():
+                continue
+            if category and category != "all" and rule.category != category:
+                continue
+            matching += 1
+        total = len(report.rules)
+        status_widget = self.query_one(f"#{ID_FILTER_STATUS}", Static)
+        if category and category != "all":
+            status_widget.update(f"Kategori: {category} · {matching}/{total} kural")
+        elif search:
+            status_widget.update(f"Arama: '{search}' · {matching}/{total} kural")
+        else:
+            status_widget.update(f"{total} kural")
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         if self.orchestrator.state is not AppState.READY:
@@ -446,6 +473,7 @@ class SupurgeApp(App[None]):
             self._search_text = event.value or ""
             await self._build_rule_list()
             self._update_totals()
+            self._update_filter_status()
 
     async def on_select_changed(self, event: Select.Changed) -> None:
         if self.orchestrator.state is not AppState.READY or event.value is Select.BLANK:
@@ -455,6 +483,7 @@ class SupurgeApp(App[None]):
             self._category_filter = None if event.value == "all" else str(event.value)
             await self._build_rule_list()
             self._update_totals()
+            self._update_filter_status()
             return
         rule_id = select_id.removeprefix(ID_AGE)
         try:
@@ -567,7 +596,11 @@ class SupurgeApp(App[None]):
 
     def _start_execution(self) -> None:
         self._set_status("Temizlik çalışıyor…")
-        self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = True
+        progress_bar = self.query_one(Q_SCAN_PROGRESS, ProgressBar)
+        report = self.orchestrator.report
+        progress_bar.total = report.selected_items if report else 0
+        progress_bar.progress = 0
+        progress_bar.display = True
         self.query_one(Q_BTN_CLEAN, Button).disabled = True
         self.query_one("#cancel-execution", Button).disabled = False
         self.query_one("#cancel-execution", Button).display = True
@@ -579,6 +612,10 @@ class SupurgeApp(App[None]):
                 self._set_status,
                 f"İşleniyor: {rule_id} — {count}/{total}",
             )
+            progress_bar = self.query_one(Q_SCAN_PROGRESS, ProgressBar)
+            if total > 0:
+                progress_bar.total = total
+            progress_bar.progress = count
         except RuntimeError:
             pass
 
@@ -607,6 +644,7 @@ class SupurgeApp(App[None]):
     def _show_summary(self, summary, error: str | None = None) -> None:
         self.query_one("#rules", VerticalScroll).display = False
         self.query_one(Q_SCAN_PROGRESS, ProgressBar).display = False
+        self.query_one(Q_SCAN_PROGRESS, ProgressBar).progress = 0
         self.query_one("#totals", Static).display = False
         self.query_one("#summary-panel").display = True
         self.query_one("#cancel-execution", Button).disabled = True
