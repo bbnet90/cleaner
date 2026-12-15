@@ -46,7 +46,7 @@ Termux/Android'de `psutil` derlenmez; sistem paketinden kur ve `PYTHONPATH=src` 
 7. Tek kopya kilidi vardır. Günlük yazılamıyorsa hiçbir şey silinmez.
 8. Komutlar kabuksuz, argüman listesiyle çalışır (`shell=True` yasak). İzinli komutlar yalnızca `dnf`, `flatpak`, `journalctl`.
 9. Sudo parolası: yalnızca silme başlamadan hemen önce, yalnızca sudo kuralı seçiliyse, maskeli kutudan istenir. `bytearray` olarak tutulur, kullanımdan sonra sıfırlanır; günlüğe, hata metnine, ekrana, ortam değişkenine ya da komut satırına asla yazılmaz.
-10. Uygulama root olarak başlamayı reddeder.
+10. Uygulama root olarak başlamayı reddeder (Aşama 6 ile gelir).
 11. Riskli kurallar (`risk = "risky"`) varsayılan olarak kapalıdır. Crash raporları ve Ollama modelleri yalnızca raporlanır, silinmez.
 
 ## Geliştirme kuralları
@@ -61,7 +61,7 @@ Termux/Android'de `psutil` derlenmez; sistem paketinden kur ve `PYTHONPATH=src` 
 ## Test yazma notları
 
 - Test sonucunu **temiz klonla** ve normal kullanıcıyla çalıştır, "X toplam (Y geçti, Z atlandı)" biçiminde yaz. Root ile çalıştırınca izin testi atlanır; bu sayı farkını hata sanma.
-- Sahte ev klasörü `/tmp` altında olamaz: `/tmp` kuralı korumalı klasörleri kapsadığı için reddedilir. Gerçek ev altında geçici klasör kullan (bkz. `tests/conftest.py` ve `tests/test_cli.py`).
+- Sahte ev klasörü `/tmp` altında olamaz: `/tmp` kuralı korumalı klasörleri kapsadığı için reddedilir. Gerçek ev altında geçici klasör kullan (örnek: `tests/test_cli.py`).
 - Güvenlik testleri ilk yazılır: çıplak yol, izinli kök dışı, sembolik bağlantı kaçışı, `..`, korumalı klasör.
 - Yeni davranış için en az bir test ekle. Arayüz davranışı yalnızca Textual'da elle doğrulanabilir; PR açıklamasında bunu açıkça "manuel kontrol edildi / edilmedi" diye yaz.
 
