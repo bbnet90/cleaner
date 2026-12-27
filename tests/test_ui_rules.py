@@ -40,14 +40,24 @@ def orchestrator(monkeypatch):
         orch.close()
 
 
+async def wait_until(pilot, condition):
+    """Koşul sağlanana kadar bekler; sabit süre yavaş CI makinesinde yetmiyor."""
+    for _ in range(500):
+        await pilot.pause(0.02)
+        if condition():
+            await pilot.pause()
+            return
+    raise AssertionError("beklenen arayüz durumu oluşmadı")
+
+
 def run(orchestrator, check):
     async def go():
         app = SupurgeApp(orchestrator)
         async with app.run_test(size=(120, 60)) as pilot:
-            for _ in range(100):
-                await pilot.pause(0.02)
-                if len(app.query(".rule-row")) == len(orchestrator.loaded.rules) and app.query(".bigfile-row"):
-                    break
+            await wait_until(
+                pilot,
+                lambda: len(app.query(".rule-row")) == len(orchestrator.loaded.rules) and app.query(".bigfile-row"),
+            )
             await check(app, pilot)
 
     asyncio.run(go())
@@ -70,7 +80,8 @@ def test_yas_degisince_bir_kez_yeniden_taranir(orchestrator):
     async def check(app, pilot):
         rule = next(rule for rule in orchestrator.loaded.rules if rule.age)
         app.query_one(f"#age-{rule.id}", Select).value = "3m"
-        await pilot.pause(1.2)
+        await wait_until(pilot, lambda: orchestrator.scan_starts == 2 and orchestrator.state is AppState.READY)
+        await pilot.pause(1.0)  # ikinci bir tarama başlamamalı
         assert orchestrator.ages == {rule.id: "3m"}
         assert orchestrator.scan_starts == 2
         assert app.query_one(f"#age-{rule.id}", Select).value == "3m"
@@ -82,16 +93,18 @@ def test_kategori_ve_arama_filtresi_kalici(orchestrator):
     async def check(app, pilot):
         rules = orchestrator.loaded.rules
         category = rules[0].category
+        expected = sum(rule.category == category for rule in rules)
         app.query_one(f"#{ID_CATEGORY_FILTER}", Select).value = category
+        await wait_until(pilot, lambda: len(app.query(".rule-row")) == expected)
         await pilot.pause(0.3)
         assert app.query_one(f"#{ID_CATEGORY_FILTER}", Select).value == category
-        assert len(app.query(".rule-row")) == sum(rule.category == category for rule in rules) < len(rules)
+        assert len(app.query(".rule-row")) == expected < len(rules)
 
         app.query_one(f"#{ID_CATEGORY_FILTER}", Select).value = "all"
+        await wait_until(pilot, lambda: len(app.query(".rule-row")) == len(rules))
         app.query_one(f"#{ID_SEARCH_INPUT}").value = rules[0].name
-        await pilot.pause(0.3)
+        await wait_until(pilot, lambda: 0 < len(app.query(".rule-row")) < len(rules))
         assert app.query_one(f"#check-{rules[0].id}", Checkbox)
-        assert len(app.query(".rule-row")) < len(rules)
 
     run(orchestrator, check)
 
@@ -101,10 +114,8 @@ def test_ozel_karakterli_buyuk_dosya_secilir(orchestrator):
         box = app.query_one(".bigfile-check", Checkbox)
         assert BIG in str(box.label)
         box.value = True
-        await pilot.pause(0.2)
-        assert orchestrator.bigfile_selected == {BIG}
+        await wait_until(pilot, lambda: orchestrator.bigfile_selected == {BIG})
         app.action_show_report()
-        await pilot.pause(0.2)
-        assert len(app.screen_stack) == 2
+        await wait_until(pilot, lambda: len(app.screen_stack) == 2)
 
     run(orchestrator, check)
