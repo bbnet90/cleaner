@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
                 "format": 1, "id": "cleaner", "version": __version__, "kind": "command",
                 "title": "Süpürge", "panel": ["supurge", "panel"],
                 "open": ["supurge", "ui"], "list": ["supurge", "items"],
-            }, ensure_ascii=False))
+            }))
             return 0
         from .app.cli import run_panel
         return run_panel()
