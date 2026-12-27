@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
@@ -142,7 +143,7 @@ class ReportScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Label("Ayrıntılı rapor — salt okunur")
-            yield Static(self.report_text, id="report-body")
+            yield Static(self.report_text, id="report-body", markup=False)
             yield Button("Kapat", variant="primary", id="close-report")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -190,9 +191,11 @@ class SupurgeApp(App[None]):
         super().__init__()
         self.orchestrator = orchestrator or Orchestrator()
         self._closing = False
+        self._list_lock = asyncio.Lock()
         self._rule_rows: dict[str, object] = {}
         self._age_selects: dict[str, object] = {}
         self._bigfile_rows: dict[str, object] = {}
+        self._bigfile_paths: dict[str, str] = {}
         self._pending_rescan = False
         self._rescan_timer: object | None = None
         self._search_text: str = ""
@@ -205,7 +208,7 @@ class SupurgeApp(App[None]):
             "Önce tarama ve rapor. Sen onaylamadan temizlik başlamaz.",
             id="intro",
         )
-        yield Static("Başlatılıyor…", id="status")
+        yield Static("Başlatılıyor…", id="status", markup=False)
         yield ProgressBar(total=None, show_eta=False, id="scan-progress")
         yield Static("Rapor hazırlanıyor…", id="totals")
         with Horizontal(id=ID_FILTER_ROW):
@@ -278,6 +281,11 @@ class SupurgeApp(App[None]):
             self.query_one(Q_BTN_RESCAN, Button).disabled = False
 
     async def _build_rule_list(self) -> None:
+        # Tarama işçisi ve filtre olayları listeyi aynı anda kurarsa kimlikler çakışır.
+        async with self._list_lock:
+            await self._rebuild_rules()
+
+    async def _rebuild_rules(self) -> None:
         container = self.query_one("#rules", VerticalScroll)
         await container.remove_children()
         self._rule_rows.clear()
@@ -287,11 +295,15 @@ class SupurgeApp(App[None]):
             return
         # Collect categories for filter dropdown
         categories = sorted({rr.rule.category for rr in report.rules})
-        self._all_categories = categories
-        cat_select = self.query_one(f"#{ID_CATEGORY_FILTER}", Select)
-        cat_select.set_options([("Tümü", "all")] + [(c, c) for c in categories])
-        if self._category_filter not in ("all", None, *categories):
-            self._category_filter = "all"
+        if self._category_filter not in (None, *categories):
+            self._category_filter = None
+        if categories != self._all_categories:
+            self._all_categories = categories
+            cat_select = self.query_one(f"#{ID_CATEGORY_FILTER}", Select)
+            # set_options seçimi sıfırlar; kullanıcının seçimi korunur, olay üretilmez.
+            with self.prevent(Select.Changed):
+                cat_select.set_options([("Tümü", "all")] + [(c, c) for c in categories])
+                cat_select.value = self._category_filter or "all"
         # Filter rules by search text and category
         filtered = []
         search = self._search_text.lower()
@@ -313,26 +325,27 @@ class SupurgeApp(App[None]):
                 await container.mount(Label(rule.category))
             row = self._make_rule_row(rule, rr)
             self._rule_rows[rule.id] = row
-            if rule.age:
-                age_select = row.query_one(f"#age-{rule.id}", Select)
-                self._age_selects[rule.id] = age_select
             await container.mount(row)
 
     async def _build_bigfile_list(self) -> None:
         container = self.query_one("#bigfiles", VerticalScroll)
         await container.remove_children()
         self._bigfile_rows.clear()
+        self._bigfile_paths.clear()
         report = self.orchestrator.report
         if report is None or not report.bigfiles:
             await container.mount(Label("Büyük dosya bulunamadı."))
             return
         await container.mount(Label("Büyük Dosyalar (çöp kutusuna taşınacak):"))
-        for item in report.bigfiles:
+        for index, item in enumerate(report.bigfiles):
             checked = item.path in report.bigfile_selected
+            # Dosya yolu geçerli bir widget kimliği değildir ("/", "." ve boşluk içerir).
+            check_id = f"{ID_BIGFILE}{index}"
+            self._bigfile_paths[check_id] = item.path
             check = Checkbox(
-                f"{format_size(item.size)}  {item.path}",
+                Text(f"{format_size(item.size)}  {item.path}"),
                 value=checked,
-                id=f"bigfile-{item.path}",
+                id=check_id,
                 classes="bigfile-check",
             )
             detail = Static(f"Değiştirildi: {item.mtime:.0f}", classes="bigfile-detail")
@@ -349,16 +362,17 @@ class SupurgeApp(App[None]):
             id=f"check-{rule.id}",
             classes="rule-check",
         )
-        row_widgets = [check, Static(self._format_detail(rule, rr), classes="rule-detail")]
+        row_widgets = [check, Static(self._format_detail(rule, rr), classes="rule-detail", markup=False)]
         if rule.age:
             options = [
                 (AGE_LABELS.get(age, age), age)
                 for age in ("1w", "1m", "3m")
             ]
-            row_widgets.append(
-                Select(options, value=rr.age_choice or rule.default_age, allow_blank=False,
-                       id=f"age-{rule.id}", classes="age-select")
-            )
+            age_select = Select(options, value=rr.age_choice or rule.default_age, allow_blank=False,
+                                id=f"age-{rule.id}", classes="age-select")
+            # Satır henüz ekranda değil, query_one ile aranamaz; referansı burada sakla.
+            self._age_selects[rule.id] = age_select
+            row_widgets.append(age_select)
         return Horizontal(*row_widgets, classes="rule-row")
 
     def _format_detail(self, rule, rr) -> str:
@@ -451,8 +465,10 @@ class SupurgeApp(App[None]):
         if self.orchestrator.state is not AppState.READY:
             return
         cid = event.checkbox.id
-        if cid.startswith("bigfile-"):
-            path = cid.removeprefix("bigfile-")
+        if cid.startswith(ID_BIGFILE):
+            path = self._bigfile_paths.get(cid)
+            if path is None:
+                return
             try:
                 self.orchestrator.set_bigfile_selected(path, event.value)
                 self._update_totals()
@@ -486,6 +502,11 @@ class SupurgeApp(App[None]):
             self._update_filter_status()
             return
         rule_id = select_id.removeprefix(ID_AGE)
+        # Select ekrana gelirken de Changed gönderir; değer aynıysa yeniden tarama yok.
+        report = self.orchestrator.report
+        rule_report = next((r for r in report.rules if r.rule.id == rule_id), None) if report else None
+        if rule_report is not None and event.value == (rule_report.age_choice or rule_report.rule.default_age):
+            return
         try:
             self.orchestrator.set_age(rule_id, str(event.value))
             self._update_totals()
