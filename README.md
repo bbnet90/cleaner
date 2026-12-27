@@ -15,8 +15,12 @@ supurge                 # etkileşimli Textual arayüzü
 supurge ui              # aynı arayüzü açıkça başlat
 supurge report                          # varsayılan seçimle rapor
 supurge report --all --max-items 20     # kapalı kuralları da seçili göster, daha çok öğe listele
+supurge panel                           # Command Center için kısa özet (JSON)
+supurge items                           # Command Center için en büyük öğeler (JSON)
 supurge report --age tmp=1m --age app-cache-misc=1w   # yaş seçimini değiştir (1w, 1m, 3m)
 ```
+
+`command-center add cleaner` ile Süpürge, Command Center panosuna eklenir (Command Center 0.4.0 veya üstü, Linux ve macOS).
 
 Kurulum yapmadan denemek için proje klasöründe `python -m supurge report` da çalışır (önce `pip install -e ".[dev]"`).
 
