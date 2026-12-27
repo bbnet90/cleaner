@@ -56,6 +56,8 @@ def run_report(select_all: bool = False, max_items: int = 10, age_args: list[str
 def _current_report():
     home = str(Path.home())
     loaded = load_rules(user_rules_path(), home)
+    for w in loaded.warnings:
+        print(f"Uyarı: {w}", file=sys.stderr)
     ctx = SafetyContext.build(home, loaded.never_touch)
     results = scan_all(loaded.rules, ctx, {})
     try:
@@ -77,7 +79,7 @@ def run_panel() -> int:
         lines.append("Seçili kurallar arasında sudo isteyen var, silme başlamadan şifre sorulur.")
     if report.open_incomplete:
         lines.append("Uyarı: bazı süreçlere erişilemedi, açık dosya denetimi eksik olabilir.")
-    print(json.dumps({"title": "Süpürge", "lines": lines[:100], "open": ["supurge", "ui"]}, ensure_ascii=False))
+    print(json.dumps({"title": "Süpürge", "lines": lines, "open": ["supurge", "ui"]}))
     return 0
 
 
@@ -94,5 +96,5 @@ def run_items() -> int:
         rows.append({"text": f"… ve {len(items) - 498} öğe daha"})
     else:
         rows = [{"text": _short(item.path, home), "value": format_size(item.size)} for item in items]
-    print(json.dumps({"rows": rows}, ensure_ascii=False))
+    print(json.dumps({"rows": rows}))
     return 0
