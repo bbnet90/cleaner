@@ -208,6 +208,7 @@ class SupurgeApp(App[None]):
         super().__init__()
         self.orchestrator = orchestrator or Orchestrator()
         self._closing = False
+        self._stop_requested = False
         self._list_lock = asyncio.Lock()
         self._rule_rows: dict[str, object] = {}
         self._age_selects: dict[str, object] = {}
@@ -667,6 +668,7 @@ class SupurgeApp(App[None]):
             pass
 
     async def _execute_worker(self) -> None:
+        self._stop_requested = False
         try:
             summary = await asyncio.to_thread(
                 self.orchestrator.execute,
@@ -734,7 +736,7 @@ class SupurgeApp(App[None]):
         elif button_id == ID_BTN_UNDO:
             self.run_worker(self._undo_worker(), name="undo", exclusive=True)
         elif button_id == ID_BTN_EXIT:
-            self.run_worker(self._exit_worker(), name="exit", exclusive=True)
+            self.action_quit()
 
     async def _undo_worker(self) -> None:
         try:
@@ -761,6 +763,12 @@ class SupurgeApp(App[None]):
         self.exit()
 
     def action_quit(self) -> None:
+        if self.orchestrator.state is AppState.RUNNING and not self._stop_requested:
+            # Yanlış bir tuş temizliği özetsiz yarıda bırakmasın: önce durdur, özet gelsin.
+            self._stop_requested = True
+            self.action_cancel_current()
+            self._set_status("Temizlik durduruluyor, özet gelecek. Hemen çıkmak için yeniden bas.")
+            return
         self.run_worker(self._exit_worker(), name="exit", exclusive=True)
 
 

@@ -246,3 +246,23 @@ def test_esc_pencereyi_onaylamadan_kapatir(tmp_path, ekran, sonuc):
             assert not app._exit
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("tus", ["q", "ctrl+c"])
+def test_temizlik_surerken_ilk_basis_durdurur_ikincisi_cikar(tmp_path, tus):
+    import asyncio
+
+    async def run():
+        app, orchestrator = _hazir_uygulama(tmp_path)
+        iptaller = []
+        orchestrator.cancel_execution = lambda: iptaller.append(1)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            orchestrator.state = AppState.RUNNING
+            await pilot.press(tus)
+            await pilot.pause(0.2)
+            assert iptaller == [1] and not app._exit
+            await pilot.press(tus)
+            assert await _kapandi_mi(app, pilot)
+
+    asyncio.run(run())
