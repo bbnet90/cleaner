@@ -6,6 +6,7 @@ import asyncio
 
 from rich.text import Text
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -52,6 +53,9 @@ ID_KEYBOARD_HINTS = "keyboard-hints"
 class ConfirmScreen(ModalScreen[bool]):
     """Yıkıcı işlem öncesi açık onay."""
 
+    AUTO_FOCUS = "*"
+    BINDINGS = [("escape", "dismiss(False)", "Vazgeç")]
+
     DEFAULT_CSS = """
     ConfirmScreen { align: center middle; }
     ConfirmScreen > Vertical {
@@ -80,6 +84,9 @@ class ConfirmScreen(ModalScreen[bool]):
 
 class SudoPasswordScreen(ModalScreen[bytearray | None]):
     """Sudo parolasını maskeli alır; hiçbir yerde saklamaz."""
+
+    AUTO_FOCUS = "*"
+    BINDINGS = [("escape", "cancel_password", "İptal")]
 
     DEFAULT_CSS = """
     SudoPasswordScreen { align: center middle; }
@@ -118,8 +125,11 @@ class SudoPasswordScreen(ModalScreen[bytearray | None]):
         if event.button.id == "sudo-verify":
             self._submit()
         elif event.button.id == "sudo-cancel":
-            self.query_one("#sudo-password", Input).value = ""
-            self.dismiss(None)
+            self.action_cancel_password()
+
+    def action_cancel_password(self) -> None:
+        self.query_one("#sudo-password", Input).value = ""
+        self.dismiss(None)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "sudo-password":
@@ -127,13 +137,15 @@ class SudoPasswordScreen(ModalScreen[bytearray | None]):
 
 
 class ReportScreen(ModalScreen[None]):
+    AUTO_FOCUS = "#report-scroll"
+    BINDINGS = [("escape,q", "dismiss(None)", "Kapat")]
     DEFAULT_CSS = """
     ReportScreen { align: center middle; }
     ReportScreen > Vertical {
         width: 90%; height: 90%; border: round $primary;
         background: $surface; padding: 1 2;
     }
-    ReportScreen #report-body { height: 1fr; }
+    ReportScreen #report-scroll { height: 1fr; }
     """
 
     def __init__(self, report_text: str) -> None:
@@ -143,7 +155,8 @@ class ReportScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Label("Ayrıntılı rapor — salt okunur")
-            yield Static(self.report_text, id="report-body", markup=False)
+            with VerticalScroll(id="report-scroll"):
+                yield Static(self.report_text, id="report-body", markup=False)
             yield Button("Kapat", variant="primary", id="close-report")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -155,11 +168,15 @@ class SupurgeApp(App[None]):
 
     TITLE = "Süpürge"
     SUB_TITLE = "Güvenli disk temizliği"
+    # Arama kutusu açılışta odaklanırsa r, c ve q kısayol olmaz, kutuya yazılır.
+    AUTO_FOCUS = ""
     BINDINGS = [
         ("r", "show_report", "Rapor"),
         ("c", "clean", "Temizle"),
         ("escape", "cancel_current", "İptal"),
-        ("ctrl+c", "quit", "Çıkış"),
+        ("q", "quit", "Çıkış"),
+        # Öncelikli olmazsa açık pencereler ctrl+c'yi metin kopyalama sayar.
+        Binding("ctrl+c", "quit", "Çıkış", show=False, priority=True),
     ]
     CSS = """
     Screen { layout: vertical; }
@@ -226,9 +243,9 @@ class SupurgeApp(App[None]):
             yield Button("İşlemi durdur", id=ID_BTN_CANCEL_EXEC, disabled=True)
             yield Button("Yeniden tara", id=ID_BTN_RESCAN, disabled=True)
             yield Button("Geri al", id=ID_BTN_UNDO, disabled=True)
-            yield Button("Çıkış", id=ID_BTN_EXIT, disabled=True)
+            yield Button("Çıkış", id=ID_BTN_EXIT)
         yield Static("Dry-run varsayılandır. Kullanıcı dosyaları kalıcı silinmez; çöp kutusuna taşınır.", id="footer-note")
-        yield Static("r: Rapor · c: Temizle · esc: İptal · ctrl+c: Çıkış", id=ID_KEYBOARD_HINTS)
+        yield Static("r: Rapor · c: Temizle · esc: İptal · q: Çıkış", id=ID_KEYBOARD_HINTS)
         yield Footer()
 
     async def on_mount(self) -> None:
@@ -691,6 +708,8 @@ class SupurgeApp(App[None]):
         self._set_status("Özet")
 
     def action_cancel_current(self) -> None:
+        if isinstance(self.focused, Input):
+            self.set_focus(None)  # yazmayı bitir, kısayollar yeniden çalışsın
         if self.orchestrator.state is AppState.SCANNING:
             self.orchestrator.cancel_scan()
             self._set_status("Tarama iptal ediliyor…")

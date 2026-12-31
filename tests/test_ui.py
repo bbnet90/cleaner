@@ -143,3 +143,106 @@ def test_buton_durumlari_guncellenir(tmp_path):
             assert app.query_one(f"#{ID_BTN_EXIT}").disabled is False
 
     asyncio.run(run())
+
+
+def _hazir_uygulama(tmp_path):
+    orchestrator = FakeOrchestrator(tmp_path)
+    orchestrator.state = AppState.READY
+    orchestrator.report = Report(
+        rules=[],
+        selected_rules=0,
+        selected_items=0,
+        selected_bytes=0,
+        bigfiles=[],
+        bigfile_selected=set(),
+    )
+    return SupurgeApp(orchestrator), orchestrator
+
+
+def _ekran(ad):
+    from supurge.ui.app import ConfirmScreen, ReportScreen, SudoPasswordScreen
+
+    return {
+        "ana": lambda: None,
+        "rapor": lambda: ReportScreen("rapor\n" * 200),
+        "onay": lambda: ConfirmScreen("Emin misin?"),
+        "parola": lambda: SudoPasswordScreen(),
+    }[ad]()
+
+
+async def _kapandi_mi(app, pilot):
+    for _ in range(40):
+        if app._exit:
+            return True
+        await pilot.pause(0.05)
+    return False
+
+
+@pytest.mark.parametrize("ekran", ["ana", "rapor", "onay", "parola"])
+def test_ctrl_c_her_ekrandan_cikar(tmp_path, ekran):
+    import asyncio
+
+    async def run():
+        app, orchestrator = _hazir_uygulama(tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            screen = _ekran(ekran)
+            if screen is not None:
+                await app.push_screen(screen)
+            await pilot.press("ctrl+c")
+            assert await _kapandi_mi(app, pilot)
+            assert orchestrator.closed
+
+    asyncio.run(run())
+
+
+def test_q_acilista_ve_rapor_hazirken_cikar(tmp_path):
+    import asyncio
+
+    async def run():
+        app, _ = _hazir_uygulama(tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.query_one(f"#{ID_BTN_EXIT}").disabled is False
+            await pilot.press("q")
+            assert await _kapandi_mi(app, pilot)
+
+    asyncio.run(run())
+
+
+def test_aramada_q_yazilir_esc_kisayollari_geri_getirir(tmp_path):
+    import asyncio
+
+    async def run():
+        app, _ = _hazir_uygulama(tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            field = app.query_one(f"#{ID_SEARCH_INPUT}")
+            field.focus()
+            await pilot.pause()
+            await pilot.press("q")
+            await pilot.pause()
+            assert field.value == "q" and not app._exit
+            await pilot.press("escape")
+            await pilot.press("q")
+            assert await _kapandi_mi(app, pilot)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("ekran, sonuc", [("rapor", None), ("onay", False), ("parola", None)])
+def test_esc_pencereyi_onaylamadan_kapatir(tmp_path, ekran, sonuc):
+    import asyncio
+
+    async def run():
+        app, _ = _hazir_uygulama(tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            received = []
+            await app.push_screen(_ekran(ekran), callback=received.append)
+            await pilot.press("escape")
+            await pilot.pause()
+            assert received == [sonuc]
+            assert not app._exit
+
+    asyncio.run(run())
